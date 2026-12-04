@@ -3,6 +3,13 @@
 #include <chrono>
 #include <cstring>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 Player::Player()
     : ring_(size_t(96000) * 2 * 2),          // đủ chứa ~2 giây PCM ở 96 kHz hoặc ~4 giây ở 44.1 kHz
       eq_(sampleRate_),
@@ -80,6 +87,18 @@ double Player::position() const {
 
 void Player::decodeLoop() {
     using namespace std::chrono_literals;
+#ifdef _WIN32
+    // Tránh Windows EcoQoS/Power Throttling làm chậm luồng giải mã FFmpeg khi tắt màn hình
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    if (HMODULE k32 = GetModuleHandleW(L"kernel32.dll")) {
+        using FnSetThreadInfo = BOOL (WINAPI *)(HANDLE, int, LPVOID, DWORD);
+        if (auto pSetThreadInfo = reinterpret_cast<FnSetThreadInfo>(
+                reinterpret_cast<void*>(GetProcAddress(k32, "SetThreadInformation")))) {
+            struct { ULONG Version; ULONG ControlMask; ULONG StateMask; } st{ 1, 0x1, 0 };
+            pSetThreadInfo(GetCurrentThread(), 3 /*ThreadPowerThrottling*/, &st, sizeof(st));
+        }
+    }
+#endif
     std::vector<float> chunk;
     size_t off = 0;
     int errCount = 0;

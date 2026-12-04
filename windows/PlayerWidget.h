@@ -1,15 +1,21 @@
 ﻿#pragma once
+#include <QAudioDevice>
 #include <QAudioSink>
+#include <QByteArray>
+#include <QCloseEvent>
 #include <QElapsedTimer>
+#include <QEvent>
 #include <QFuture>
+#include <QHideEvent>
 #include <QIODevice>
+#include <QMediaDevices>
 #include <QPixmap>
 #include <QRectF>
 #include <QStringList>
+#include <QThread>
 #include <QTimer>
 #include <QVector>
 #include <QWidget>
-#include <QCloseEvent>
 #include "Lyrics.h"
 #include "MediaSession.h"
 #include "Player.h"
@@ -25,9 +31,43 @@ public:
     }
     qint64 writeData(const char*, qint64) override { return -1; }
     bool isSequential() const override { return true; }
-    qint64 bytesAvailable() const override { return qint64(1 << 20) + QIODevice::bytesAvailable(); }
+    qint64 bytesAvailable() const override { return qint64(1 << 20); }
 private:
     Player& p_;
+};
+
+// Worker giữ QAudioSink + PcmDevice hoàn toàn trên audio thread riêng (MMCSS/TimeCritical), tách khỏi UI & DWM.
+class AudioWorker : public QObject {
+    Q_OBJECT
+public:
+    explicit AudioWorker(Player& p, QObject* parent = nullptr) : QObject(parent), p_(p) {}
+    ~AudioWorker() override;
+
+    int  initSink(const QAudioDevice& dev, int requestedRate, double volume);
+    void initSinkAsync(const QAudioDevice& dev, int requestedRate, double volume);
+    void ensureRunning(const QAudioDevice& dev, int requestedRate, double volume);
+    void setVolume(double volume);
+    void shutdown();
+
+signals:
+    void actualSampleRateChanged(int actualRate);
+    void requestReinit();
+
+private:
+    void applyThreadBoost();
+    void cleanupThreadBoost();
+    void stopSink();
+
+    Player& p_;
+    QAudioSink* sink_ = nullptr;
+    PcmDevice* pcm_ = nullptr;
+    QByteArray deviceId_;
+    double volume_ = 1.0;
+    int lastRate_ = 0;
+    bool threadBoosted_ = false;
+    bool comInit_ = false;
+    void* avrtHandle_ = nullptr;
+    bool shuttingDown_ = false;
 };
 
 class PlayerWidget : public QWidget {
@@ -44,6 +84,8 @@ protected:
     void mouseMoveEvent(QMouseEvent*) override;
     void mouseReleaseEvent(QMouseEvent*) override;
     void showEvent(QShowEvent*) override;
+    void hideEvent(QHideEvent*) override;
+    void changeEvent(QEvent*) override;
     bool nativeEvent(const QByteArray& eventType, void* message, qintptr* result) override;
     void mouseDoubleClickEvent(QMouseEvent*) override;
     void wheelEvent(QWheelEvent*) override;
@@ -67,7 +109,12 @@ private:
     void togglePlay();
     void openDialog(bool append);
     void openUrlDialog();
-    void initAudioSink();
+    void initAudioSink(bool sync = false);
+    void scheduleAudioCheck();
+    void updateFrameTimer();
+    void setPowerKeepAwake(bool keep);
+    void registerPowerNotifications();
+    void unregisterPowerNotifications();
     void removeTrack(int i);
     void clearPlaylist();
     void addTracks(const QStringList& files);
@@ -93,7 +140,7 @@ private:
     void   loadEq();
     void   saveEq();
     void   layoutLyrics(double width);
-    void   loadSettings();
+    void   loadSettings(bool restoreQueue = true);
     void   saveSettings();
     QRectF settingsRow(int i) const;
     void   setSettingFromX(int row, double x);
@@ -127,12 +174,16 @@ private:
     bool mediaInit_ = false, hotkeysOn_ = false;
     QString lastMediaKey_;
     int lastMediaState_ = -1;
-    QAudioSink* sink_ = nullptr;
-    PcmDevice*  pcm_  = nullptr;
-    QTimer tick_, frame_;
+    QMediaDevices* mediaDevices_ = nullptr;
+    QThread* audioThread_ = nullptr;
+    AudioWorker* audioWorker_ = nullptr;
+    QTimer tick_, frame_, audioRecoverTimer_;
     QElapsedTimer clock_;
     qint64 lastMs_ = 0;
     double dt_ = 0.016;
+    bool displayOff_ = false, powerKeepAwake_ = false, powerNotifyInit_ = false;
+    void* displayNotify_ = nullptr;
+    void* monitorNotify_ = nullptr;
 
     // danh sách phát
     QVector<Track> playlist_;

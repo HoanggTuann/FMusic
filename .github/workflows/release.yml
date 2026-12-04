@@ -7,13 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Tên phiên bản / Tag name (ví dụ: v1.1.0)'
+        description: 'Tên phiên bản / Tag name (ví dụ: v1.2)'
         required: false
-        default: 'v1.1.0'
+        default: 'v1.2'
       release_name:
         description: 'Tiêu đề bản phát hành'
         required: false
-        default: 'FMusic v1.1.0'
+        default: 'FMusic v1.2'
       prerelease:
         description: 'Đánh dấu là bản thử nghiệm (Pre-release)'
         type: boolean
@@ -81,7 +81,7 @@ jobs:
           set "ISCC=C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if not exist "%ISCC%" set "ISCC=C:\Program Files\Inno Setup 6\ISCC.exe"
           if not exist "%ISCC%" for /f "delims=" %%i in ('where iscc 2^>nul') do set "ISCC=%%i"
-          "%ISCC%" /DMyAppVersion=1.1.0 Installer\FMusic.iss
+          "%ISCC%" /DMyAppVersion=1.2.0 Installer\FMusic.iss
 
       - name: Package Portable ZIP
         shell: pwsh
@@ -304,8 +304,8 @@ jobs:
             TITLE="FMusic ${{ github.ref_name }}"
             PRERELEASE="false"
           else
-            TAG="v1.1"
-            TITLE="FMusic v1.1"
+            TAG="v1.2"
+            TITLE="FMusic v1.2"
             PRERELEASE="false"
           fi
           echo "tag=$TAG" >> $GITHUB_OUTPUT

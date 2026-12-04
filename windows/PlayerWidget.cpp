@@ -31,8 +31,73 @@
 #include <QWheelEvent>
 
 #include <QShowEvent>
+#include <cstring>
 #ifdef Q_OS_WIN
 #include <windows.h>
+#include <objbase.h>
+
+namespace {
+// GUID_CONSOLE_DISPLAY_STATE: {6fe69556-704a-47a0-8f24-c28d936fda47}
+const GUID kGuidConsoleDisplayState = {
+    0x6fe69556, 0x704a, 0x47a0, { 0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47 }
+};
+// GUID_MONITOR_POWER_ON: {02731015-4510-4526-99e6-e5a17ebd1aea}
+const GUID kGuidMonitorPowerOn = {
+    0x02731015, 0x4510, 0x4526, { 0x99, 0xe6, 0xe5, 0xa1, 0x7e, 0xbd, 0x1a, 0xea }
+};
+
+struct FMusicPowerThrottlingState {
+    ULONG Version;
+    ULONG ControlMask;
+    ULONG StateMask;
+};
+
+struct FMusicPowerBroadcastSetting {
+    GUID  PowerSetting;
+    DWORD DataLength;
+    UCHAR Data[1];
+};
+
+void disableCurrentProcessPowerThrottling() {
+    using FnSetProcessInfo = BOOL(WINAPI*)(HANDLE, int, LPVOID, DWORD);
+    HMODULE k32 = GetModuleHandleW(L"kernel32.dll");
+    if (!k32) return;
+    auto pSetProcInfo = reinterpret_cast<FnSetProcessInfo>(
+        reinterpret_cast<void*>(GetProcAddress(k32, "SetProcessInformation")));
+    if (!pSetProcInfo) return;
+
+    // Tách làm 2 lệnh vì Windows 10 từ chối cờ 0x4 (chỉ có từ Windows 11 22H2+)
+    FMusicPowerThrottlingState eco{ 1, 0x1 /*EXECUTION_SPEED*/, 0 };
+    pSetProcInfo(GetCurrentProcess(), 4 /*ProcessPowerThrottling*/, &eco, sizeof(eco));
+
+    FMusicPowerThrottlingState timerRes{ 1, 0x4 /*IGNORE_TIMER_RESOLUTION*/, 0 };
+    pSetProcInfo(GetCurrentProcess(), 4 /*ProcessPowerThrottling*/, &timerRes, sizeof(timerRes));
+}
+
+void disableCurrentThreadPowerThrottling() {
+    using FnSetThreadInfo = BOOL(WINAPI*)(HANDLE, int, LPVOID, DWORD);
+    HMODULE k32 = GetModuleHandleW(L"kernel32.dll");
+    if (!k32) return;
+    auto pSetThreadInfo = reinterpret_cast<FnSetThreadInfo>(
+        reinterpret_cast<void*>(GetProcAddress(k32, "SetThreadInformation")));
+    if (!pSetThreadInfo) return;
+
+    FMusicPowerThrottlingState eco{ 1, 0x1 /*EXECUTION_SPEED*/, 0 };
+    pSetThreadInfo(GetCurrentThread(), 3 /*ThreadPowerThrottling*/, &eco, sizeof(eco));
+}
+
+void setHighResTimer(bool enable) {
+    using FnTimePeriod = UINT(WINAPI*)(UINT);
+    static HMODULE winmm = LoadLibraryW(L"winmm.dll");
+    if (!winmm) return;
+    static auto pBegin = reinterpret_cast<FnTimePeriod>(
+        reinterpret_cast<void*>(GetProcAddress(winmm, "timeBeginPeriod")));
+    static auto pEnd = reinterpret_cast<FnTimePeriod>(
+        reinterpret_cast<void*>(GetProcAddress(winmm, "timeEndPeriod")));
+    if (enable && pBegin) pBegin(1);
+    else if (!enable && pEnd) pEnd(1);
+}
+} // namespace
 #endif
 
 #include "AudioDecoder.h"
@@ -147,38 +212,61 @@ QFont uiFont(int px, bool semibold = false) {
 QString fromUtf8(const std::string& s) { return QString::fromUtf8(s.c_str()); }
 } // namespace
 
-PlayerWidget::PlayerWidget(QWidget* parent) : QWidget(parent) {
-    setAcceptDrops(true);
-    setMouseTracking(true);
-    setFocusPolicy(Qt::StrongFocus);
-    setAttribute(Qt::WA_OpaquePaintEvent);          // paintEvent luôn phủ kín toàn bộ cửa sổ
-
-    title_  = QStringLiteral("Chưa có bài hát");
-    artist_ = QStringLiteral("Kéo thả tệp nhạc vào đây hoặc nhấn O");
-    setCover(QImage());
-
-    initAudioSink();
-    loadSettings();
-    loadEq();
-
-    connect(&tick_, &QTimer::timeout, this, [this] { onTick(); });
-    tick_.start(100);
-    connect(&frame_, &QTimer::timeout, this, [this] { update(); });
-    frame_.start(16);
-    clock_.start();
-
-    computeLayout();
+AudioWorker::~AudioWorker() {
+    shutdown();
 }
 
-PlayerWidget::~PlayerWidget() {
-    saveSettings();
-    saveEq();
-    unregisterHotkeys();
-    if (sink_) sink_->stop();    // dừng audio thread trước khi Player bị huỷ
+void AudioWorker::applyThreadBoost() {
+    if (threadBoosted_) return;
+    threadBoosted_ = true;
+#ifdef Q_OS_WIN
+    const HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (hr == S_OK || hr == S_FALSE) comInit_ = true;
+
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    disableCurrentThreadPowerThrottling();
+
+    using FnAvSetMm = HANDLE(WINAPI*)(LPCWSTR, LPDWORD);
+    using FnAvSetPrio = BOOL(WINAPI*)(HANDLE, int);
+    if (HMODULE avrt = LoadLibraryW(L"avrt.dll")) {
+        auto pSetMm = reinterpret_cast<FnAvSetMm>(
+            reinterpret_cast<void*>(GetProcAddress(avrt, "AvSetMmThreadCharacteristicsW")));
+        auto pSetPrio = reinterpret_cast<FnAvSetPrio>(
+            reinterpret_cast<void*>(GetProcAddress(avrt, "AvSetMmThreadPriority")));
+        DWORD taskIdx = 0;
+        if (pSetMm) avrtHandle_ = pSetMm(L"Pro Audio", &taskIdx);
+        if (!avrtHandle_ && pSetMm) {
+            taskIdx = 0;
+            avrtHandle_ = pSetMm(L"Audio", &taskIdx);
+        }
+        if (avrtHandle_ && pSetPrio) pSetPrio(avrtHandle_, 2 /*AVRT_PRIORITY_CRITICAL*/);
+    }
+#endif
 }
 
-void PlayerWidget::initAudioSink() {
+void AudioWorker::cleanupThreadBoost() {
+#ifdef Q_OS_WIN
+    if (avrtHandle_) {
+        using FnAvRevert = BOOL(WINAPI*)(HANDLE);
+        if (HMODULE avrt = GetModuleHandleW(L"avrt.dll")) {
+            if (auto pRevert = reinterpret_cast<FnAvRevert>(
+                    reinterpret_cast<void*>(GetProcAddress(avrt, "AvRevertMmThreadCharacteristics")))) {
+                pRevert(avrtHandle_);
+            }
+        }
+        avrtHandle_ = nullptr;
+    }
+    if (comInit_) {
+        CoUninitialize();
+        comInit_ = false;
+    }
+#endif
+    threadBoosted_ = false;
+}
+
+void AudioWorker::stopSink() {
     if (sink_) {
+        sink_->disconnect(this);
         sink_->stop();
         delete sink_;
         sink_ = nullptr;
@@ -187,25 +275,242 @@ void PlayerWidget::initAudioSink() {
         delete pcm_;
         pcm_ = nullptr;
     }
+}
+
+int AudioWorker::initSink(const QAudioDevice& dev, int requestedRate, double volume) {
+    if (shuttingDown_) return requestedRate;
+    applyThreadBoost();
+    stopSink();
+
+    const int safeReq = requestedRate > 0 ? requestedRate : 44100;
     QAudioFormat fmt;
-    fmt.setSampleRate(sampleRate_);
+    fmt.setSampleRate(safeReq);
     fmt.setChannelCount(2);
     fmt.setSampleFormat(QAudioFormat::Float);
-    const QAudioDevice dev = QMediaDevices::defaultAudioOutput();
-    if (!dev.isFormatSupported(fmt)) {
-        qWarning("Thiết bị âm thanh không hỗ trợ float32 %d trực tiếp (Qt sẽ chuyển đổi).", sampleRate_);
+
+    QAudioDevice targetDev = dev.isNull() ? QMediaDevices::defaultAudioOutput() : dev;
+    if (!targetDev.isFormatSupported(fmt)) {
+        qWarning("Thiết bị âm thanh không hỗ trợ float32 %d trực tiếp (Qt sẽ chuyển đổi).", safeReq);
     }
-    sink_ = new QAudioSink(dev, fmt, this);
+
+    deviceId_ = targetDev.id();
+    volume_ = std::clamp(volume, 0.0, 1.0);
+    sink_ = new QAudioSink(targetDev, fmt, this);
+
     const int actualRate = sink_->format().sampleRate();
-    if (actualRate > 0 && actualRate != player_.sampleRate()) {
-        player_.setSampleRate(actualRate);
-        sampleRate_ = actualRate;
-    }
-    sink_->setBufferSize(sampleRate_ / 10 * 2 * int(sizeof(float)));   // ~100 ms
-    pcm_ = new PcmDevice(player_, this);
-    pcm_->open(QIODevice::ReadOnly);
+    lastRate_ = actualRate > 0 ? actualRate : safeReq;
+    sink_->setBufferSize((lastRate_ * 3 / 10) * 2 * int(sizeof(float)));   // ~300 ms chống khựng khi tắt màn hình
+
+    pcm_ = new PcmDevice(p_, this);
+    pcm_->open(QIODevice::ReadOnly | QIODevice::Unbuffered);
+
+    connect(sink_, &QAudioSink::stateChanged, this, [this](QAudio::State st) {
+        if (shuttingDown_) return;
+        if (st == QAudio::StoppedState && sink_ && sink_->error() != QAudio::NoError) {
+            QTimer::singleShot(250, this, [this] {
+                if (!shuttingDown_ && (!sink_ || sink_->state() == QAudio::StoppedState)) {
+                    emit requestReinit();
+                }
+            });
+        }
+    });
+
+    sink_->setVolume(float(volume_ * volume_));
     sink_->start(pcm_);
+    return lastRate_;
+}
+
+void AudioWorker::initSinkAsync(const QAudioDevice& dev, int requestedRate, double volume) {
+    const int rate = initSink(dev, requestedRate, volume);
+    if (!shuttingDown_ && rate > 0 && rate != requestedRate) {
+        emit actualSampleRateChanged(rate);
+    }
+}
+
+void AudioWorker::ensureRunning(const QAudioDevice& dev, int requestedRate, double volume) {
+    if (shuttingDown_) return;
+    const bool needReinit = !sink_ || !pcm_
+        || sink_->state() == QAudio::StoppedState
+        || (!dev.isNull() && dev.id() != deviceId_);
+    if (!needReinit) {
+        setVolume(volume);
+        return;
+    }
+    const int rate = initSink(dev, requestedRate, volume);
+    if (rate > 0 && rate != requestedRate) {
+        emit actualSampleRateChanged(rate);
+    }
+}
+
+void AudioWorker::setVolume(double volume) {
+    volume_ = std::clamp(volume, 0.0, 1.0);
+    if (sink_) sink_->setVolume(float(volume_ * volume_));
+}
+
+void AudioWorker::shutdown() {
+    shuttingDown_ = true;
+    stopSink();
+    cleanupThreadBoost();
+}
+
+PlayerWidget::PlayerWidget(QWidget* parent) : QWidget(parent) {
+    setAcceptDrops(true);
+    setMouseTracking(true);
+    setFocusPolicy(Qt::StrongFocus);
+    setAttribute(Qt::WA_OpaquePaintEvent);          // paintEvent luôn phủ kín toàn bộ cửa sổ
+
+#ifdef Q_OS_WIN
+    disableCurrentProcessPowerThrottling();
+#endif
+
+    title_  = QStringLiteral("Chưa có bài hát");
+    artist_ = QStringLiteral("Kéo thả tệp nhạc vào đây hoặc nhấn O");
+    setCover(QImage());
+
+    audioThread_ = new QThread(this);
+    audioThread_->setObjectName(QStringLiteral("FMusicAudioThread"));
+    audioWorker_ = new AudioWorker(player_);
+    audioWorker_->moveToThread(audioThread_);
+    connect(audioWorker_, &AudioWorker::actualSampleRateChanged, this, [this](int actualRate) {
+        if (actualRate > 0 && actualRate != sampleRate_) {
+            sampleRate_ = actualRate;
+            player_.setSampleRate(actualRate);
+        }
+    });
+    connect(audioWorker_, &AudioWorker::requestReinit, this, [this] {
+        scheduleAudioCheck();
+    });
+    audioThread_->start(QThread::TimeCriticalPriority);
+
+    mediaDevices_ = new QMediaDevices(this);
+    connect(mediaDevices_, &QMediaDevices::audioOutputsChanged, this, [this] {
+        scheduleAudioCheck();
+    });
+    audioRecoverTimer_.setSingleShot(true);
+    connect(&audioRecoverTimer_, &QTimer::timeout, this, [this] {
+        if (!audioWorker_) return;
+        const QAudioDevice dev = QMediaDevices::defaultAudioOutput();
+        const int sr = sampleRate_;
+        const double vol = volume_;
+        QMetaObject::invokeMethod(audioWorker_, [w = audioWorker_, dev, sr, vol] {
+            w->ensureRunning(dev, sr, vol);
+        }, Qt::QueuedConnection);
+    });
+
+    loadSettings(false);
+    initAudioSink(true);
+    loadSettings(true);
+    loadEq();
     applyVolume();
+
+    connect(&tick_, &QTimer::timeout, this, [this] { onTick(); });
+    tick_.start(100);
+    connect(&frame_, &QTimer::timeout, this, [this] { update(); });
+    clock_.start();
+    updateFrameTimer();
+
+    computeLayout();
+}
+
+PlayerWidget::~PlayerWidget() {
+    tick_.stop();
+    frame_.stop();
+    audioRecoverTimer_.stop();
+    saveSettings();
+    saveEq();
+    unregisterHotkeys();
+    unregisterPowerNotifications();
+    setPowerKeepAwake(false);
+
+    if (audioWorker_) audioWorker_->disconnect(this);
+    if (audioThread_) {
+        if (audioWorker_) {
+            QMetaObject::invokeMethod(audioWorker_, [w = audioWorker_] {
+                w->shutdown();
+            }, Qt::BlockingQueuedConnection);
+        }
+        audioThread_->quit();
+        audioThread_->wait();
+        delete audioWorker_;
+        audioWorker_ = nullptr;
+    }
+}
+
+void PlayerWidget::initAudioSink(bool sync) {
+    if (!audioWorker_) return;
+    const QAudioDevice dev = QMediaDevices::defaultAudioOutput();
+    const int reqRate = sampleRate_;
+    const double vol = volume_;
+    if (sync) {
+        int actualRate = 0;
+        QMetaObject::invokeMethod(audioWorker_, [w = audioWorker_, dev, reqRate, vol, &actualRate] {
+            actualRate = w->initSink(dev, reqRate, vol);
+        }, Qt::BlockingQueuedConnection);
+        if (actualRate > 0 && actualRate != sampleRate_) {
+            sampleRate_ = actualRate;
+            player_.setSampleRate(actualRate);
+        }
+    } else {
+        QMetaObject::invokeMethod(audioWorker_, [w = audioWorker_, dev, reqRate, vol] {
+            w->initSinkAsync(dev, reqRate, vol);
+        }, Qt::QueuedConnection);
+    }
+}
+
+void PlayerWidget::scheduleAudioCheck() {
+    audioRecoverTimer_.start(300);
+}
+
+void PlayerWidget::updateFrameTimer() {
+    const bool wantRender = isVisible() && !isMinimized() && !displayOff_;
+    if (wantRender) {
+        if (!frame_.isActive()) {
+            lastMs_ = clock_.elapsed();
+            frame_.start(16);
+            update();
+        }
+    } else {
+        if (frame_.isActive()) frame_.stop();
+    }
+}
+
+void PlayerWidget::setPowerKeepAwake(bool keep) {
+#ifdef Q_OS_WIN
+    if (keep == powerKeepAwake_) return;
+    powerKeepAwake_ = keep;
+    setHighResTimer(keep);
+    // ES_SYSTEM_REQUIRED giữ CPU/audio chạy bình thường nhưng KHÔNG chặn tắt màn hình
+    SetThreadExecutionState(keep ? (ES_CONTINUOUS | ES_SYSTEM_REQUIRED) : ES_CONTINUOUS);
+#else
+    Q_UNUSED(keep);
+#endif
+}
+
+void PlayerWidget::registerPowerNotifications() {
+#ifdef Q_OS_WIN
+    using FnRegPower = HDEVNOTIFY(WINAPI*)(HANDLE, LPCGUID, DWORD);
+    HMODULE u32 = GetModuleHandleW(L"user32.dll");
+    if (!u32) return;
+    auto pReg = reinterpret_cast<FnRegPower>(
+        reinterpret_cast<void*>(GetProcAddress(u32, "RegisterPowerSettingNotification")));
+    if (!pReg) return;
+    const HWND hwnd = reinterpret_cast<HWND>(winId());
+    if (!displayNotify_) displayNotify_ = pReg(hwnd, &kGuidConsoleDisplayState, 0 /*DEVICE_NOTIFY_WINDOW_HANDLE*/);
+    if (!monitorNotify_) monitorNotify_ = pReg(hwnd, &kGuidMonitorPowerOn, 0 /*DEVICE_NOTIFY_WINDOW_HANDLE*/);
+#endif
+}
+
+void PlayerWidget::unregisterPowerNotifications() {
+#ifdef Q_OS_WIN
+    using FnUnregPower = BOOL(WINAPI*)(HANDLE);
+    HMODULE u32 = GetModuleHandleW(L"user32.dll");
+    if (!u32) return;
+    auto pUnreg = reinterpret_cast<FnUnregPower>(
+        reinterpret_cast<void*>(GetProcAddress(u32, "UnregisterPowerSettingNotification")));
+    if (!pUnreg) return;
+    if (displayNotify_) { pUnreg(displayNotify_); displayNotify_ = nullptr; }
+    if (monitorNotify_) { pUnreg(monitorNotify_); monitorNotify_ = nullptr; }
+#endif
 }
 
 // ------------------------------- danh sách phát -------------------------------
@@ -253,6 +558,7 @@ void PlayerWidget::removeTrack(int i) {
 
 void PlayerWidget::clearPlaylist() {
     player_.pause();
+    setPowerKeepAwake(false);
     playlist_.clear();
     index_ = -1;
     probeCursor_ = 0;
@@ -277,6 +583,7 @@ void PlayerWidget::loadIndex(int i, bool autoplay) {
         lyrics_.clear();
         lyricLayoutW_ = -1;
         player_.pause();
+        setPowerKeepAwake(false);
         return;
     }
     const TrackInfo& ti = player_.info();
@@ -301,6 +608,7 @@ void PlayerWidget::loadIndex(int i, bool autoplay) {
     queueScroll_ = std::max(0.0, i * kRowH - 3 * kRowH);
 
     if (autoplay) player_.play();
+    setPowerKeepAwake(player_.playing());
 }
 
 void PlayerWidget::loadLyrics(const QString& path, const TrackInfo& ti) {
@@ -367,7 +675,7 @@ void PlayerWidget::next(bool automatic) {
         target = 0;
     }
     if (target >= 0) loadIndex(target, true);
-    else { player_.pause(); player_.seek(0); }                                       // hết danh sách
+    else { player_.pause(); player_.seek(0); setPowerKeepAwake(false); }                                       // hết danh sách
 }
 
 void PlayerWidget::prev() {
@@ -377,9 +685,10 @@ void PlayerWidget::prev() {
 
 void PlayerWidget::togglePlay() {
     if (playlist_.isEmpty()) { openDialog(false); return; }
-    if (player_.playing()) { player_.pause(); return; }
+    if (player_.playing()) { player_.pause(); setPowerKeepAwake(false); return; }
     if (player_.ended()) player_.seek(0);
     player_.play();
+    setPowerKeepAwake(player_.playing());
 }
 
 void PlayerWidget::openDialog(bool append) {
@@ -467,8 +776,8 @@ void PlayerWidget::loadEqPreset(const QString& path) {
 }
 
 void PlayerWidget::onTick() {
-    // Probe metadata ngầm
-    if (probeCursor_ < playlist_.size()) {
+    // Probe metadata ngầm (tạm dừng khi màn hình tắt để tránh I/O đĩa không cần thiết)
+    if (!displayOff_ && probeCursor_ < playlist_.size()) {
         Track& t = playlist_[probeCursor_++];
         if (!t.probed) {
             TrackInfo info;
@@ -481,6 +790,7 @@ void PlayerWidget::onTick() {
         }
     }
     if (player_.playing() && player_.ended()) next(true);
+    setPowerKeepAwake(player_.playing());
     updateMedia();
 }
 
@@ -565,7 +875,7 @@ void PlayerWidget::handlePanelPress(const QPointF& pt, Qt::MouseButton b) {
                 if (sampleRate_ != rates[i]) {
                     sampleRate_ = rates[i];
                     player_.setSampleRate(sampleRate_);
-                    initAudioSink();
+                    initAudioSink(true);
                     saveSettings();
                 }
                 return;
@@ -586,6 +896,7 @@ void PlayerWidget::handlePanelPress(const QPointF& pt, Qt::MouseButton b) {
 }
 
 void PlayerWidget::mousePressEvent(QMouseEvent* e) {
+    if (displayOff_) { displayOff_ = false; updateFrameTimer(); }
     const QPointF pt = e->position();
     // v1.1: Thứ tự nav chuẩn: 0=Đang phát, 1=Lời, 2=Danh sách, 3=EQ, 4=Cài đặt
     static const Panel navPanels[5] = { Panel::None, Panel::Lyrics, Panel::Queue, Panel::Eq, Panel::Settings };
@@ -664,6 +975,7 @@ void PlayerWidget::wheelEvent(QWheelEvent* e) {
 }
 
 void PlayerWidget::keyPressEvent(QKeyEvent* e) {
+    if (displayOff_) { displayOff_ = false; updateFrameTimer(); }
     if (e->modifiers() & Qt::ControlModifier) {
         if (e->key() == Qt::Key_S) { savePlaylist(); return; }
         if (e->key() == Qt::Key_O) { openDialog(false); return; }
@@ -1379,18 +1691,20 @@ void PlayerWidget::closeEvent(QCloseEvent* e) {
     QWidget::closeEvent(e);
 }
 
-void PlayerWidget::loadSettings() {
+void PlayerWidget::loadSettings(bool restoreQueue) {
     QSettings s("FMusic", "Player");
-    setAmbient_ = s.value("ui/ambient", true).toBool();
-    setSpectrum_ = s.value("ui/spectrum", true).toBool();
-    setLyricOffsetMs_ = s.value("ui/lyricOffsetMs", 0.0).toDouble();
-    volume_ = std::clamp(s.value("audio/volume", 1.0).toDouble(), 0.0, 1.0);
-    sampleRate_ = s.value("audio/sampleRate", 44100).toInt();
-    if (sampleRate_ != 44100 && sampleRate_ != 48000 && sampleRate_ != 96000) sampleRate_ = 44100;
-    player_.setSampleRate(sampleRate_);
-    shuffle_ = s.value("playback/shuffle", false).toBool();
-    repeat_ = s.value("playback/repeat", 0).toInt();
-    applyVolume();
+    if (!restoreQueue) {
+        setAmbient_ = s.value("ui/ambient", true).toBool();
+        setSpectrum_ = s.value("ui/spectrum", true).toBool();
+        setLyricOffsetMs_ = s.value("ui/lyricOffsetMs", 0.0).toDouble();
+        volume_ = std::clamp(s.value("audio/volume", 1.0).toDouble(), 0.0, 1.0);
+        sampleRate_ = s.value("audio/sampleRate", 44100).toInt();
+        if (sampleRate_ != 44100 && sampleRate_ != 48000 && sampleRate_ != 96000) sampleRate_ = 44100;
+        player_.setSampleRate(sampleRate_);
+        shuffle_ = s.value("playback/shuffle", false).toBool();
+        repeat_ = s.value("playback/repeat", 0).toInt();
+        return;
+    }
 
     // Khôi phục danh sách phát từ đường dẫn đã lưu
     const QStringList paths = s.value("playlist/paths").toStringList();
@@ -1431,7 +1745,11 @@ void PlayerWidget::saveSettings() {
 }
 
 void PlayerWidget::applyVolume() {
-    if (sink_) sink_->setVolume(float(volume_ * volume_));
+    if (!audioWorker_) return;
+    const double vol = volume_;
+    QMetaObject::invokeMethod(audioWorker_, [w = audioWorker_, vol] {
+        w->setVolume(vol);
+    }, Qt::QueuedConnection);
 }
 
 QRectF PlayerWidget::settingsRow(int i) const {
@@ -1528,7 +1846,7 @@ void PlayerWidget::drawSettings(QPainter& p) {
     p.drawLine(QPointF(r.left(), r.top() - 6), QPointF(r.right(), r.top() - 6));
     p.setPen(QColor(255, 255, 255, 235));
     p.setFont(uiFont(15, true));
-    p.drawText(QRectF(r.left(), r.top() + 4, r.width(), 22), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("FMusic 1.1"));
+    p.drawText(QRectF(r.left(), r.top() + 4, r.width(), 22), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("FMusic 1.2"));
     p.setPen(QColor(255, 255, 255, 125));
     p.setFont(uiFont(12));
     const QString media = media_.available() ? QStringLiteral("Điều khiển media Windows: bật (SMTC)")
@@ -1543,6 +1861,14 @@ void PlayerWidget::drawSettings(QPainter& p) {
 
 void PlayerWidget::showEvent(QShowEvent* e) {
     QWidget::showEvent(e);
+    displayOff_ = false;
+    updateFrameTimer();
+#ifdef Q_OS_WIN
+    if (!powerNotifyInit_) {
+        powerNotifyInit_ = true;
+        registerPowerNotifications();
+    }
+#endif
     if (mediaInit_) return;
     mediaInit_ = true;
 
@@ -1603,20 +1929,57 @@ void PlayerWidget::unregisterHotkeys() {
 
 bool PlayerWidget::nativeEvent(const QByteArray& type, void* message, qintptr* result) {
 #ifdef Q_OS_WIN
-    if (hotkeysOn_ && type == "windows_generic_MSG") {
+    if (type == "windows_generic_MSG") {
         const MSG* m = static_cast<const MSG*>(message);
-        if (m->message == WM_HOTKEY) {
+        if (hotkeysOn_ && m->message == WM_HOTKEY) {
             switch (int(m->wParam)) {
             case 1: if (!playlist_.isEmpty()) togglePlay(); break;
             case 2: next(false); break;
             case 3: prev(); break;
-            case 4: player_.pause(); break;
+            case 4: player_.pause(); setPowerKeepAwake(false); break;
             default: break;
             }
             if (result) *result = 0;
             return true;
         }
+        if (m->message == WM_POWERBROADCAST) {
+            constexpr UINT_PTR kPbtResumeAuto = 0x0012;
+            constexpr UINT_PTR kPbtResumeSusp = 0x0007;
+            constexpr UINT_PTR kPbtPowerSetting = 0x8013;
+            if (m->wParam == kPbtPowerSetting && m->lParam != 0) {
+                const auto* ps = reinterpret_cast<const FMusicPowerBroadcastSetting*>(m->lParam);
+                if (ps->DataLength >= sizeof(DWORD)) {
+                    DWORD val = 0;
+                    std::memcpy(&val, ps->Data, sizeof(DWORD));
+                    if (std::memcmp(&ps->PowerSetting, &kGuidConsoleDisplayState, sizeof(GUID)) == 0 ||
+                        std::memcmp(&ps->PowerSetting, &kGuidMonitorPowerOn, sizeof(GUID)) == 0) {
+                        displayOff_ = (val == 0);
+                        updateFrameTimer();
+                        if (val != 0) scheduleAudioCheck();
+                    }
+                }
+            } else if (m->wParam == kPbtResumeAuto || m->wParam == kPbtResumeSusp) {
+                displayOff_ = false;
+                updateFrameTimer();
+                scheduleAudioCheck();
+            }
+        }
     }
 #endif
     return QWidget::nativeEvent(type, message, result);
+}
+
+void PlayerWidget::hideEvent(QHideEvent* e) {
+    QWidget::hideEvent(e);
+    updateFrameTimer();
+}
+
+void PlayerWidget::changeEvent(QEvent* e) {
+    QWidget::changeEvent(e);
+    if (e->type() == QEvent::WindowStateChange) {
+        updateFrameTimer();
+    } else if (e->type() == QEvent::ActivationChange && isActiveWindow() && displayOff_) {
+        displayOff_ = false;
+        updateFrameTimer();
+    }
 }

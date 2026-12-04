@@ -153,7 +153,7 @@ fun SettingsScreen(vm: PlayerViewModel) {
         // Card 5: Gioi thieu
         GlassCard {
             Text(
-                text = "FMusic 1.1",
+                text = "FMusic 1.2",
                 color = Color.White,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold

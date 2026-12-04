@@ -261,7 +261,7 @@ struct SettingsView: View {
                 }
 
                 card {
-                    Text("FMusic 1.1").font(.system(size: 16, weight: .semibold))
+                    Text("FMusic 1.2").font(.system(size: 16, weight: .semibold))
                     Text("Giải mã bằng FFmpeg. Chạy ngầm khi khoá màn hình hoặc tắt màn hình đã được cấu hình tối ưu. Hỗ trợ tệp .lrc, danh sách phát .fpl và preset .feq.")
                         .font(.footnote).opacity(0.6)
                 }

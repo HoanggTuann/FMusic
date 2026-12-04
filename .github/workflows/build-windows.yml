@@ -83,7 +83,7 @@ jobs:
         set "ISCC=C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
         if not exist "%ISCC%" set "ISCC=C:\Program Files\Inno Setup 6\ISCC.exe"
         if not exist "%ISCC%" for /f "delims=" %%i in ('where iscc 2^>nul') do set "ISCC=%%i"
-        "%ISCC%" /DMyAppVersion=1.1.0 Installer\FMusic.iss
+        "%ISCC%" /DMyAppVersion=1.2.0 Installer\FMusic.iss
 
     - name: Upload Windows Setup Installer (.exe cài đặt)
       uses: actions/upload-artifact@v4
