@@ -22,6 +22,7 @@ targets:
           - "project.yml"
           - "ContentView.swift"        # tệp cũ (đã đổi thành NowPlayingViews.swift + Chrome.swift), bỏ qua nếu còn sót
           - "MusicPlayerApp.swift"      # tệp cũ (đã đổi thành FMusicApp.swift)
+          - "Info-BASS.plist"
           - "*.xcodeproj/**"
       - path: ../core            # lõi C++ dùng chung (FFmpeg decoder, FFT, EQ, Lyrics, Player)
         excludes:
@@ -80,6 +81,7 @@ targets:
           - "project.yml"
           - "ContentView.swift"
           - "MusicPlayerApp.swift"
+          - "Info.plist"
           - "*.xcodeproj/**"
       - path: ../core
         excludes:

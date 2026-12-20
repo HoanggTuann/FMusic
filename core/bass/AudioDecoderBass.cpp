@@ -322,10 +322,10 @@ void parseNullSeparatedTags(const char* tags, TrackInfo& info) {
         if (eq != std::string::npos) {
             std::string k = toLowerAscii(item.substr(0, eq));
             std::string v = trimAscii(item.substr(eq + 1));
-            if ((k == "title" || k == "\xc2\xa9nam") && info.title.empty()) info.title = v;
-            else if ((k == "artist" || k == "albumartist" || k == "\xc2\xa9art") && info.artist.empty()) info.artist = v;
-            else if ((k == "album" || k == "\xc2\xa9alb") && info.album.empty()) info.album = v;
-            else if ((k == "lyrics" || k == "unsyncedlyrics" || k == "\xc2\xa9lyr") && info.lyrics.empty()) info.lyrics = v;
+            if ((k == "title" || k == "\xc2\xa9" "nam") && info.title.empty()) info.title = v;
+            else if ((k == "artist" || k == "albumartist" || k == "\xc2\xa9" "art") && info.artist.empty()) info.artist = v;
+            else if ((k == "album" || k == "\xc2\xa9" "alb") && info.album.empty()) info.album = v;
+            else if ((k == "lyrics" || k == "unsyncedlyrics" || k == "\xc2\xa9" "lyr") && info.lyrics.empty()) info.lyrics = v;
         }
         tags += item.size() + 1;
     }

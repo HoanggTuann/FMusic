@@ -462,7 +462,7 @@ private fun DefaultCoverPlaceholder() {
 
 @Composable
 private fun SpectrumRingCanvas(vm: PlayerViewModel, modifier: Modifier = Modifier) {
-    val bandsState = vm.spectrumBands.collectAsState()
+    val bandsState = vm.bands.collectAsState()
     Canvas(modifier = modifier) {
         val bands = bandsState.value
         val n = 96
@@ -771,7 +771,7 @@ private fun PlayerControlsRow(
     }
 }
 
-private fun formatTime(sec: Double): String {
+fun formatTime(sec: Double): String {
     if (!sec.isFinite() || sec < 0) return "0:00"
     val t = sec.roundToInt()
     return "${t / 60}:${(t % 60).toString().padStart(2, '0')}"

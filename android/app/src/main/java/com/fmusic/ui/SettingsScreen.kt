@@ -205,7 +205,7 @@ fun SettingsScreen(vm: PlayerViewModel) {
 }
 
 @Composable
-private fun GlassCard(content: @Composable ColumnScope.() -> Unit) {
+fun GlassCard(content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(22.dp)
     Column(
         modifier = Modifier
