@@ -21,9 +21,9 @@ extension View {
 }
 
 // MARK: - Các mục của thanh dưới
-// v1.1: Thứ tự mới: Đang phát -> Lời -> Danh sách -> EQ -> Cài đặt
+// v1.3: Đang phát -> Lời -> Danh sách -> EQ -> Tiện ích -> Cài đặt
 enum AppTab: Int, CaseIterable {
-    case nowPlaying, lyrics, queue, eq, settings
+    case nowPlaying, lyrics, queue, eq, extensions, settings
 
     var title: String {
         switch self {
@@ -31,6 +31,7 @@ enum AppTab: Int, CaseIterable {
         case .lyrics:     return "Lời"
         case .queue:      return "Danh sách"
         case .eq:         return "EQ"
+        case .extensions: return "Tiện ích"
         case .settings:   return "Cài đặt"
         }
     }
@@ -40,6 +41,7 @@ enum AppTab: Int, CaseIterable {
         case .lyrics:     return "quote.bubble"
         case .queue:      return "list.bullet"
         case .eq:         return "slider.horizontal.3"
+        case .extensions: return "puzzlepiece.extension"
         case .settings:   return "gearshape"
         }
     }
@@ -118,11 +120,19 @@ struct ContentView: View {
     @State private var tab: AppTab = .nowPlaying
     @State private var showImporter = false
     @State private var importAppend = false
+    @State private var inlineLyrics = false
     @AppStorage("ambientBackground") private var ambient = true
+    @AppStorage("showCoverArt") private var showCover = true
     @AppStorage("spectrumRing") private var spectrumRing = true
+    @AppStorage("coverZoom") private var coverZoom = true
 
     private var importTypes: [UTType] {
-        [.audio, UTType(filenameExtension: "lrc") ?? .plainText, UTType(filenameExtension: "feq") ?? .json]
+        [
+            .audio,
+            UTType(filenameExtension: "lrc") ?? .plainText,
+            UTType(filenameExtension: "feq") ?? .json,
+            UTType(filenameExtension: "spotiflac-ext") ?? .zip
+        ]
     }
 
     var body: some View {
@@ -135,6 +145,7 @@ struct ContentView: View {
                 case .lyrics:     LyricsView(vm: vm)
                 case .queue:      QueueView(vm: vm) { importAppend = true; showImporter = true }
                 case .eq:         EQView(vm: vm)
+                case .extensions: ExtensionsView(vm: vm)
                 case .settings:   SettingsView(vm: vm)
                 }
             }
@@ -157,8 +168,9 @@ struct ContentView: View {
         .onAppear { vm.scanDocuments() }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: importTypes, allowsMultipleSelection: true) { result in
             if case .success(let urls) = result {
-                // Kiểm tra nếu là file .feq thì import preset
-                if let feq = urls.first(where: { $0.pathExtension.lowercased() == "feq" }) {
+                if let extUrl = urls.first(where: { $0.pathExtension.lowercased() == "spotiflac-ext" }) {
+                    vm.importExtensionFile(url: extUrl)
+                } else if let feq = urls.first(where: { $0.pathExtension.lowercased() == "feq" }) {
                     vm.importPreset(from: feq)
                 } else {
                     importAppend ? vm.addFiles(urls) : vm.openFiles(urls)
@@ -167,46 +179,92 @@ struct ContentView: View {
         }
     }
 
-    // v1.1: Đã bỏ nút "+" trên đầu ứng dụng
     private var nowPlaying: some View {
         VStack(spacing: 0) {
-            Spacer().frame(height: 16)
-
-            ArtworkStage(cover: vm.cover, isPlaying: vm.isPlaying, showSpectrum: spectrumRing, spectrum: vm.spectrum)
-                .padding(.horizontal, 12)
-                .frame(maxHeight: .infinity)
-
-            VStack(spacing: 20) {
-                VStack(spacing: 4) {
-                    Text(vm.title).font(.system(size: 22, weight: .semibold)).lineLimit(1)
-                    Text(vm.artist).font(.system(size: 17)).opacity(0.6).lineLimit(1)
+            Group {
+                if inlineLyrics {
+                    LyricsView(vm: vm)
+                } else {
+                    ArtworkStage(cover: vm.cover, isPlaying: vm.isPlaying, showCover: showCover,
+                                 showSpectrum: spectrumRing, coverZoom: coverZoom, spectrum: vm.spectrum)
                 }
-                PlayerProgressBar(position: vm.position, duration: vm.duration) { vm.seek($0) }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .animation(.easeInOut(duration: 0.24), value: inlineLyrics)
+
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(vm.title).font(.system(size: 23, weight: .heavy)).lineLimit(1)
+                    Text(vm.artist).font(.system(size: 16, weight: .medium)).opacity(0.72).lineLimit(1)
+                }
+                PlayerProgressBar(position: vm.position, duration: vm.duration, formatBadge: vm.audioFormatBadge) {
+                    vm.seek($0)
+                }
                 controls
             }
-            .padding(.horizontal, 28)
+            .padding(.horizontal, 24)
+            .padding(.top, 8)
             .padding(.bottom, 8)
         }
     }
 
     private var controls: some View {
-        HStack {
-            Button { vm.toggleShuffle() } label: {
-                Image(systemName: "shuffle").font(.system(size: 20, weight: .semibold)).opacity(vm.shuffle ? 1 : 0.4)
-            }
-            Spacer()
-            HStack(spacing: 44) {
-                Button { vm.previous() } label: { Image(systemName: "backward.fill").font(.system(size: 30)) }
+        VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                Button { vm.previous() } label: {
+                    Image(systemName: "backward.fill")
+                        .font(.system(size: 22))
+                        .frame(maxWidth: .infinity).frame(height: 58)
+                        .background(Color.white.opacity(0.18), in: Capsule())
+                }
                 Button { vm.togglePlay() } label: {
                     Image(systemName: vm.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 44)).frame(width: 56, height: 56)
+                        .font(.system(size: 26))
+                        .foregroundStyle(Color(red: 0.1, green: 0.08, blue: 0.13))
+                        .frame(maxWidth: .infinity).frame(height: 62)
+                        .background(Color.white.opacity(0.92), in: Capsule())
                 }
-                Button { vm.next() } label: { Image(systemName: "forward.fill").font(.system(size: 30)) }
+                Button { vm.next() } label: {
+                    Image(systemName: "forward.fill")
+                        .font(.system(size: 22))
+                        .frame(maxWidth: .infinity).frame(height: 58)
+                        .background(Color.white.opacity(0.18), in: Capsule())
+                }
             }
-            Spacer()
-            Button { vm.cycleRepeat() } label: {
-                Image(systemName: vm.repeatMode == .one ? "repeat.1" : "repeat")
-                    .font(.system(size: 20, weight: .semibold)).opacity(vm.repeatMode == .off ? 0.4 : 1)
+            HStack {
+                Button { inlineLyrics.toggle() } label: {
+                    Image(systemName: "quote.bubble")
+                        .font(.system(size: 17, weight: .semibold))
+                        .frame(width: 42, height: 42)
+                        .background(inlineLyrics ? Color.white : Color.white.opacity(0.16), in: Circle())
+                        .foregroundStyle(inlineLyrics ? Color.black : Color.white)
+                }
+                Spacer()
+                HStack(spacing: 4) {
+                    Button { vm.toggleShuffle() } label: {
+                        Image(systemName: "shuffle")
+                            .font(.system(size: 17, weight: .semibold))
+                            .frame(width: 42, height: 34)
+                            .background(vm.shuffle ? Color.white.opacity(0.24) : Color.clear, in: Capsule())
+                            .opacity(vm.shuffle ? 1 : 0.6)
+                    }
+                    Button { vm.cycleRepeat() } label: {
+                        Image(systemName: vm.repeatMode == .one ? "repeat.1" : "repeat")
+                            .font(.system(size: 17, weight: .semibold))
+                            .frame(width: 42, height: 34)
+                            .background(vm.repeatMode != .off ? Color.white.opacity(0.24) : Color.clear, in: Capsule())
+                            .opacity(vm.repeatMode == .off ? 0.6 : 1)
+                    }
+                }
+                .padding(4)
+                .background(Color.white.opacity(0.14), in: Capsule())
+                Spacer()
+                Button { withAnimation { tab = .eq } } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 17, weight: .semibold))
+                        .frame(width: 42, height: 42)
+                        .background(Color.white.opacity(0.16), in: Circle())
+                }
             }
         }
         .buttonStyle(.plain)
@@ -217,7 +275,10 @@ struct ContentView: View {
 struct SettingsView: View {
     @ObservedObject var vm: PlayerViewModel
     @AppStorage("ambientBackground") private var ambient = true
+    @AppStorage("showCoverArt") private var showCover = true
     @AppStorage("spectrumRing") private var spectrumRing = true
+    @AppStorage("coverZoom") private var coverZoom = true
+    @AppStorage("showTranslit") private var showTranslit = true
     @AppStorage("lyricOffsetMs") private var lyricOffset = 0.0
 
     var body: some View {
@@ -228,7 +289,13 @@ struct SettingsView: View {
                 card {
                     Toggle("Nền ambient động", isOn: $ambient)
                     Divider().opacity(0.3)
-                    Toggle("Sóng nhạc quanh ảnh bìa", isOn: $spectrumRing)
+                    Toggle("Hiển thị ảnh bìa bài hát", isOn: $showCover)
+                    Divider().opacity(0.3)
+                    Toggle("Sóng âm (độc lập ảnh bìa)", isOn: $spectrumRing)
+                    Divider().opacity(0.3)
+                    Toggle("Zoom ảnh bìa khi phát/dừng", isOn: $coverZoom)
+                    Divider().opacity(0.3)
+                    Toggle("Phiên âm lời bài hát", isOn: $showTranslit)
                 }
 
                 // v1.1: Tùy chỉnh tần số lấy mẫu (Sample Rate)
@@ -261,8 +328,8 @@ struct SettingsView: View {
                 }
 
                 card {
-                    Text("FMusic 1.2").font(.system(size: 16, weight: .semibold))
-                    Text("Giải mã bằng FFmpeg. Chạy ngầm khi khoá màn hình hoặc tắt màn hình đã được cấu hình tối ưu. Hỗ trợ tệp .lrc, danh sách phát .fpl và preset .feq.")
+                    Text("FMusic 1.3").font(.system(size: 16, weight: .semibold))
+                    Text("Giải mã bằng FFmpeg. Hỗ trợ EQ 20 dải chi tiết, phiên âm lời không phải chữ Latin, danh sách phát .fpl, preset .feq và Extension (.spotiflac-ext / GitHub).")
                         .font(.footnote).opacity(0.6)
                 }
             }

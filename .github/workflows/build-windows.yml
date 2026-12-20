@@ -66,7 +66,7 @@ jobs:
 
         # 5) Kiểm tra DLL cốt lõi
         missing=0
-        for d in libstdc++-6.dll libgcc_s_seh-1.dll libwinpthread-1.dll libaom.dll avcodec-*.dll avformat-*.dll swresample-*.dll swscale-*.dll Qt6Core.dll Qt6Multimedia.dll; do
+        for d in libstdc++-6.dll libgcc_s_seh-1.dll libwinpthread-1.dll libaom.dll avcodec-*.dll avformat-*.dll swresample-*.dll swscale-*.dll Qt6Core.dll Qt6Multimedia.dll Qt6Network.dll; do
           if ! ls $d >/dev/null 2>&1; then echo "THIEU $d"; missing=1; fi
         done
         [ "$missing" = "0" ] || exit 1
@@ -83,7 +83,7 @@ jobs:
         set "ISCC=C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
         if not exist "%ISCC%" set "ISCC=C:\Program Files\Inno Setup 6\ISCC.exe"
         if not exist "%ISCC%" for /f "delims=" %%i in ('where iscc 2^>nul') do set "ISCC=%%i"
-        "%ISCC%" /DMyAppVersion=1.2.0 Installer\FMusic.iss
+        "%ISCC%" /DMyAppVersion=1.3.0 Installer\FMusic.iss
 
     - name: Upload Windows Setup Installer (.exe cài đặt)
       uses: actions/upload-artifact@v4
@@ -97,4 +97,45 @@ jobs:
       with:
         name: FMusic-Windows-Portable
         path: windows/dist/
+        if-no-files-found: error
+
+    - name: Download BASS SDK & Plugins (Windows x64)
+      shell: msys2 {0}
+      run: |
+        set -e
+        mkdir -p windows/bass_sdk
+        cd windows/bass_sdk
+        for pkg in bass24 bassflac24 bassopus24 bassalac24 basswv24 bassdsd24; do
+          curl -fsSL --retry 3 "https://www.un4seen.com/files/${pkg}.zip" -o "${pkg}.zip"
+          unzip -oq "${pkg}.zip"
+        done
+
+    - name: Build FMusic BASS Edition
+      shell: msys2 {0}
+      run: |
+        set -e
+        rm -rf windows/build-bass windows/dist-bass
+        cd windows
+        cmake -S . -B build-bass -G Ninja -DCMAKE_BUILD_TYPE=Release -DFMUSIC_USE_BASS=ON -DBASS_ROOT="$PWD/bass_sdk"
+        cmake --build build-bass
+        cd build-bass
+        windeployqt6 --no-translations FMusic.exe || true
+        copy_dll() { [ -e "./$(basename "$1")" ] || cp "$1" . ; return 0; }
+        for d in libstdc++-6.dll libgcc_s_seh-1.dll libwinpthread-1.dll; do copy_dll "/ucrt64/bin/$d"; done
+        cp -f ../bass_sdk/x64/*.dll . 2>/dev/null || true
+        for i in 1 2 3 4; do
+          for f in FMusic.exe $(find . -name '*.dll'); do
+            for dep in $(ldd "$f" 2>/dev/null | grep -i '/ucrt64/' | awk '{print $3}'); do
+              copy_dll "$dep"
+            done
+          done
+        done
+        mkdir -p ../dist-bass
+        cp -r FMusic.exe *.dll generic imageformats multimedia networkinformation platforms styles tls ../dist-bass/ 2>/dev/null || true
+
+    - name: Upload Windows BASS Portable
+      uses: actions/upload-artifact@v4
+      with:
+        name: FMusic-BASS-Windows-Portable
+        path: windows/dist-bass/
         if-no-files-found: error

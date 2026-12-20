@@ -4,7 +4,8 @@
 
 struct LyricLine {
     double time = -1.0;      // giây; -1 nếu lời không có mốc thời gian
-    std::string text;        // UTF-8
+    std::string text;        // UTF-8 lời chính
+    std::string translit;    // UTF-8 dòng phiên âm Latinh (Romaji/Pinyin/...) nếu lời chính không phải chữ Latinh
 };
 
 // Phân tích lời bài hát: LRC có mốc thời gian ([mm:ss.xx], nhiều mốc / dòng, [offset:ms]) hoặc văn bản thường.

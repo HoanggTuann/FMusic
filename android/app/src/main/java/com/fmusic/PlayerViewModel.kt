@@ -42,7 +42,7 @@ data class Track(
     val duration: Double = 0.0
 )
 
-data class LyricLine(val id: Int, val time: Double, val text: String)
+data class LyricLine(val id: Int, val time: Double, val text: String, val translit: String = "")
 
 data class UserEqPreset(val name: String, val gains: FloatArray) {
     override fun equals(other: Any?): Boolean {
@@ -224,6 +224,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val _eqPreset = MutableStateFlow(0)
     val eqPreset: StateFlow<Int> = _eqPreset.asStateFlow()
 
+    private val _eqBandCount = MutableStateFlow(10)
+    val eqBandCount: StateFlow<Int> = _eqBandCount.asStateFlow()
+
     private val _eqGains = MutableStateFlow(FloatArray(10))
     val eqGains: StateFlow<FloatArray> = _eqGains.asStateFlow()
 
@@ -231,6 +234,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     val userPresets: StateFlow<List<UserEqPreset>> = _userPresets.asStateFlow()
 
     // Playback & Settings
+    private val _audioFormatBadge = MutableStateFlow("")
+    val audioFormatBadge: StateFlow<String> = _audioFormatBadge.asStateFlow()
+
     private val _sampleRate = MutableStateFlow(44100)
     val sampleRate: StateFlow<Int> = _sampleRate.asStateFlow()
 
@@ -243,11 +249,33 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val _ambientBackground = MutableStateFlow(true)
     val ambientBackground: StateFlow<Boolean> = _ambientBackground.asStateFlow()
 
+    private val _showCoverArt = MutableStateFlow(true)
+    val showCoverArt: StateFlow<Boolean> = _showCoverArt.asStateFlow()
+
     private val _spectrumRing = MutableStateFlow(true)
     val spectrumRing: StateFlow<Boolean> = _spectrumRing.asStateFlow()
 
+    private val _coverZoomOnPlay = MutableStateFlow(true)
+    val coverZoomOnPlay: StateFlow<Boolean> = _coverZoomOnPlay.asStateFlow()
+
+    private val _showTranslit = MutableStateFlow(true)
+    val showTranslit: StateFlow<Boolean> = _showTranslit.asStateFlow()
+
     private val _lyricOffsetMs = MutableStateFlow(0f)
     val lyricOffsetMs: StateFlow<Float> = _lyricOffsetMs.asStateFlow()
+
+    // Extensions (.spotiflac-ext / GitHub)
+    private val _extensions = MutableStateFlow<List<ExtInfoData>>(emptyList())
+    val extensions: StateFlow<List<ExtInfoData>> = _extensions.asStateFlow()
+
+    private val _extSearchResults = MutableStateFlow<List<ExtTrackData>>(emptyList())
+    val extSearchResults: StateFlow<List<ExtTrackData>> = _extSearchResults.asStateFlow()
+
+    private val _extBusy = MutableStateFlow(false)
+    val extBusy: StateFlow<Boolean> = _extBusy.asStateFlow()
+
+    private val _extStatus = MutableStateFlow("")
+    val extStatus: StateFlow<String> = _extStatus.asStateFlow()
 
     private var audioTrack: AudioTrack? = null
     private var audioJob: Job? = null
@@ -271,6 +299,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         startTick()
         indexImportedLrc()
         loadUserPresets()
+        initExtensions()
         restorePlaylist()
     }
 
@@ -284,8 +313,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         _shuffle.value = prefs.getBoolean("shuffle", false)
         _repeatMode.value = RepeatMode.fromInt(prefs.getInt("repeat_mode", 0))
         _ambientBackground.value = prefs.getBoolean("ambient_background", true)
+        _showCoverArt.value = prefs.getBoolean("show_cover_art", true)
         _spectrumRing.value = prefs.getBoolean("spectrum_ring", true)
+        _coverZoomOnPlay.value = prefs.getBoolean("cover_zoom", true)
+        _showTranslit.value = prefs.getBoolean("show_translit", true)
         _lyricOffsetMs.value = prefs.getFloat("lyric_offset_ms", 0f)
+
+        val bandCount = prefs.getInt("eq_band_count", 10).let { if (it == 20) 20 else 10 }
+        _eqBandCount.value = bandCount
+        core.setEqBandCount(coreHandle, bandCount)
 
         val eqOn = prefs.getBoolean("eq_enabled", false)
         val preset = prefs.getInt("eq_preset", 0)
@@ -293,12 +329,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (!savedGains.isNullOrEmpty()) {
             runCatching {
                 val arr = JSONArray(savedGains)
-                if (arr.length() == 10) {
-                    val g = FloatArray(10) { i -> arr.getDouble(i).toFloat() }
+                if (arr.length() == bandCount) {
+                    val g = FloatArray(bandCount) { i -> arr.getDouble(i).toFloat() }
                     g.forEachIndexed { b, db -> core.setEqGain(coreHandle, b, db) }
                     _eqGains.value = g
+                } else {
+                    _eqGains.value = FloatArray(bandCount)
                 }
             }
+        } else {
+            _eqGains.value = FloatArray(bandCount)
         }
         _eqPreset.value = preset
         _eqEnabled.value = eqOn
@@ -683,6 +723,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         _artist.value = resolvedArtist
         _duration.value = resolvedDuration
         _position.value = 0.0
+        _audioFormatBadge.value = buildList {
+            val codec = info?.codecName.orEmpty()
+            if (codec.isNotBlank()) add(codec)
+            val bits = info?.bitsPerSample ?: 0
+            if (bits > 0) add("${bits}-bit")
+            val sr = info?.sampleRate ?: 0
+            if (sr > 0) {
+                val khz = sr / 1000.0
+                add(if (abs(khz - kotlin.math.round(khz)) < 0.05) "${kotlin.math.round(khz).toInt()} kHz" else String.format("%.1f kHz", khz))
+            }
+        }.joinToString(" · ")
 
         _tracks.value = list.mapIndexed { i, t ->
             if (i == index) t.copy(title = resolvedTitle, artist = resolvedArtist, duration = resolvedDuration) else t
@@ -737,7 +788,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
         val parsed = MusicPlayerCore.parseLyrics(text)
         _lyricsSynced.value = parsed.synced
-        _lyrics.value = parsed.lines.mapIndexed { i, l -> LyricLine(i, l.time, l.text) }
+        _lyrics.value = parsed.lines.mapIndexed { i, l -> LyricLine(i, l.time, l.text, l.translit) }
         _currentLyric.value = -1
     }
 
@@ -838,9 +889,24 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putBoolean("ambient_background", on).apply()
     }
 
+    fun setShowCoverArt(on: Boolean) {
+        _showCoverArt.value = on
+        prefs.edit().putBoolean("show_cover_art", on).apply()
+    }
+
     fun setSpectrumRing(on: Boolean) {
         _spectrumRing.value = on
         prefs.edit().putBoolean("spectrum_ring", on).apply()
+    }
+
+    fun setCoverZoomOnPlay(on: Boolean) {
+        _coverZoomOnPlay.value = on
+        prefs.edit().putBoolean("cover_zoom", on).apply()
+    }
+
+    fun setShowTranslit(on: Boolean) {
+        _showTranslit.value = on
+        prefs.edit().putBoolean("show_translit", on).apply()
     }
 
     fun setLyricOffsetMs(ms: Float) {
@@ -862,9 +928,21 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit()
             .putBoolean("eq_enabled", _eqEnabled.value)
             .putInt("eq_preset", _eqPreset.value)
+            .putInt("eq_band_count", _eqBandCount.value)
             .putString("eq_gains", arr.toString())
             .apply()
     }
+
+    fun setEqBandCount(count: Int) {
+        val c = if (count == 20) 20 else 10
+        if (c == _eqBandCount.value) return
+        core.setEqBandCount(coreHandle, c)
+        _eqBandCount.value = c
+        _eqGains.value = FloatArray(c) { core.getEqGain(coreHandle, it) }
+        saveEq()
+    }
+
+    fun eqBandLabel(band: Int): String = MusicPlayerCore.getEqBandLabel(band, _eqBandCount.value)
 
     fun setEqEnabled(on: Boolean) {
         _eqEnabled.value = on
@@ -886,8 +964,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun applyPreset(idx: Int) {
+        val n = _eqBandCount.value
         core.applyEqPreset(coreHandle, idx)
-        _eqGains.value = FloatArray(10) { core.getEqGain(coreHandle, it) }
+        _eqGains.value = FloatArray(n) { core.getEqGain(coreHandle, it) }
         _eqPreset.value = idx
         _eqEnabled.value = true
         core.setEqEnabled(coreHandle, true)
@@ -904,8 +983,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             runCatching {
                 val json = JSONObject(file.readText())
                 val arr = json.getJSONArray("gains")
-                if (arr.length() != 10) return@runCatching null
-                val gains = FloatArray(10) { arr.getDouble(it).toFloat() }
+                if (arr.length() != 10 && arr.length() != 20) return@runCatching null
+                val gains = FloatArray(arr.length()) { arr.getDouble(it).toFloat() }
                 val name = json.optString("name", file.nameWithoutExtension)
                 UserEqPreset(name, gains)
             }.getOrNull()
@@ -920,6 +999,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             put("version", 1)
             put("name", clean)
             put("enabled", _eqEnabled.value)
+            put("bandCount", _eqBandCount.value)
             put("gains", JSONArray(_eqGains.value.map { it.toDouble() }))
         }
         File(eqPresetsDir(), "$clean.feq").writeText(json.toString(2))
@@ -927,6 +1007,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun applyUserPreset(preset: UserEqPreset) {
+        val c = if (preset.gains.size >= 20) 20 else 10
+        if (c != _eqBandCount.value) {
+            core.setEqBandCount(coreHandle, c)
+            _eqBandCount.value = c
+        }
         preset.gains.forEachIndexed { b, db -> core.setEqGain(coreHandle, b, db) }
         _eqGains.value = preset.gains.copyOf()
         _eqPreset.value = -1
@@ -946,6 +1031,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val json = JSONObject().apply {
             put("version", 1)
             put("name", name)
+            put("bandCount", _eqBandCount.value)
             put("gains", JSONArray(_eqGains.value.map { it.toDouble() }))
         }
         file.writeText(json.toString(2))
@@ -957,12 +1043,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             val text = File(path).readText()
             val json = JSONObject(text)
             val arr = json.getJSONArray("gains")
-            if (arr.length() != 10) return
-            val gains = FloatArray(10) { arr.getDouble(it).toFloat() }
+            if (arr.length() != 10 && arr.length() != 20) return
+            val gains = FloatArray(arr.length()) { arr.getDouble(it).toFloat() }
             val rawName = json.optString("name", File(path).nameWithoutExtension).trim()
             val name = rawName.ifBlank { File(path).nameWithoutExtension }.replace(Regex("[/\\\\]"), "_")
             File(eqPresetsDir(), "$name.feq").writeText(text)
             loadUserPresets()
+            val c = if (gains.size >= 20) 20 else 10
+            if (c != _eqBandCount.value) {
+                core.setEqBandCount(coreHandle, c)
+                _eqBandCount.value = c
+            }
             gains.forEachIndexed { i, g -> core.setEqGain(coreHandle, i, g) }
             _eqGains.value = gains
             _eqPreset.value = -1
@@ -980,20 +1071,129 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             runCatching {
                 val json = JSONObject(text)
                 val arr = json.getJSONArray("gains")
-                if (arr.length() != 10) return@launch
-                val gains = FloatArray(10) { arr.getDouble(it).toFloat() }
+                if (arr.length() != 10 && arr.length() != 20) return@launch
+                val gains = FloatArray(arr.length()) { arr.getDouble(it).toFloat() }
                 val rawName = json.optString("name", "Imported_Preset").trim()
                 val name = rawName.ifBlank { "Imported_Preset" }.replace(Regex("[/\\\\]"), "_")
 
                 File(eqPresetsDir(), "$name.feq").writeText(text)
                 withContext(Dispatchers.Main) {
                     loadUserPresets()
+                    val c = if (gains.size >= 20) 20 else 10
+                    if (c != _eqBandCount.value) {
+                        core.setEqBandCount(coreHandle, c)
+                        _eqBandCount.value = c
+                    }
                     gains.forEachIndexed { i, g -> core.setEqGain(coreHandle, i, g) }
                     _eqGains.value = gains
                     _eqPreset.value = -1
                     setEqEnabled(json.optBoolean("enabled", true))
                     saveEq()
                 }
+            }
+        }
+    }
+
+    // ─── Extensions (.spotiflac-ext / GitHub) ────────────────────────────────────
+    private fun initExtensions() {
+        val dir = File(getApplication<Application>().filesDir, "extensions").apply { mkdirs() }
+        MusicPlayerCore.extInit(dir.absolutePath)
+        refreshExtensions()
+    }
+
+    fun refreshExtensions() {
+        _extensions.value = MusicPlayerCore.extList().toList()
+    }
+
+    fun toggleExtensionEnabled(extId: String, enabled: Boolean) {
+        MusicPlayerCore.extSetEnabled(extId, enabled)
+        refreshExtensions()
+    }
+
+    fun removeExtension(extId: String) {
+        MusicPlayerCore.extRemove(extId)
+        refreshExtensions()
+    }
+
+    fun importExtensionUri(uri: Uri) {
+        val app = getApplication<Application>()
+        _extBusy.value = true
+        _extStatus.value = "Đang cài đặt extension..."
+        viewModelScope.launch(Dispatchers.IO) {
+            val tmpFile = File(app.cacheDir, "import_ext_${System.currentTimeMillis()}.spotiflac-ext")
+            val copied = runCatching {
+                app.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(tmpFile).use { output -> input.copyTo(output) }
+                } != null
+            }.getOrDefault(false)
+            val res = if (copied) MusicPlayerCore.extImportFile(tmpFile.absolutePath)
+                      else ExtImportData(false, emptyArray(), "Không đọc được tệp đã chọn")
+            tmpFile.delete()
+            withContext(Dispatchers.Main) {
+                _extBusy.value = false
+                _extStatus.value = if (res.ok) "Đã cài ${res.imported.size} extension" else res.error
+                refreshExtensions()
+            }
+        }
+    }
+
+    fun importExtensionGitHub(repoOrUrl: String) {
+        val clean = repoOrUrl.trim()
+        if (clean.isEmpty()) return
+        _extBusy.value = true
+        _extStatus.value = "Đang tải từ GitHub..."
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = MusicPlayerCore.extImportGitHub(clean)
+            withContext(Dispatchers.Main) {
+                _extBusy.value = false
+                _extStatus.value = if (res.ok) "Đã import ${res.imported.size} extension" else res.error
+                refreshExtensions()
+            }
+        }
+    }
+
+    fun searchExtensions(query: String) {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        _extBusy.value = true
+        _extStatus.value = "Đang tìm \"$q\"..."
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = MusicPlayerCore.extSearchAll(q)
+            withContext(Dispatchers.Main) {
+                _extBusy.value = false
+                _extSearchResults.value = res.tracks.toList()
+                _extStatus.value = if (res.tracks.isEmpty()) {
+                    res.error.ifBlank { "Không tìm thấy kết quả" }
+                } else {
+                    "Tìm thấy ${res.tracks.size} bài"
+                }
+            }
+        }
+    }
+
+    fun playExtensionTrack(track: ExtTrackData) {
+        _extBusy.value = true
+        _extStatus.value = "Đang lấy link phát: ${track.title}"
+        viewModelScope.launch(Dispatchers.IO) {
+            val dl = MusicPlayerCore.extResolveDownload(
+                track.sourceExtId, track.id, track.title, track.artist, track.album, track.externalUrl
+            )
+            withContext(Dispatchers.Main) {
+                _extBusy.value = false
+                if (!dl.ok || dl.url.isBlank()) {
+                    _extStatus.value = dl.error.ifBlank { "Không lấy được link phát" }
+                    return@withContext
+                }
+                val item = Track(
+                    path = dl.url,
+                    title = track.title,
+                    artist = track.artist,
+                    duration = track.durationSec.toDouble()
+                )
+                val updated = _tracks.value.toMutableList().apply { add(item) }
+                _tracks.value = updated
+                loadTrack(updated.size - 1, autoplay = true)
+                _extStatus.value = "Đang phát: ${track.title}"
             }
         }
     }

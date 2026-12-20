@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Network permission (GitHub extension import & streaming extensions) -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+
     <!-- Storage permissions -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
     <!-- Legacy storage for API <= 32 -->
@@ -15,7 +18,7 @@
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="FMusic"
+        android:label="${appName}"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
         <activity

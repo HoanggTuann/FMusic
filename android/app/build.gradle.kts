@@ -12,8 +12,8 @@ android {
         applicationId = "com.fmusic"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.2"
+        versionCode = 13
+        versionName = "1.3"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -34,6 +34,24 @@ android {
     }
 
     buildFeatures { compose = true }
+
+    flavorDimensions += "backend"
+    productFlavors {
+        create("ffmpeg") {
+            dimension = "backend"
+            manifestPlaceholders["appName"] = "FMusic"
+        }
+        create("bass") {
+            dimension = "backend"
+            applicationIdSuffix = ".bass"
+            manifestPlaceholders["appName"] = "FMusic BASS"
+            externalNativeBuild {
+                cmake {
+                    arguments("-DFMUSIC_USE_BASS=ON")
+                }
+            }
+        }
+    }
 
     buildTypes {
         release {

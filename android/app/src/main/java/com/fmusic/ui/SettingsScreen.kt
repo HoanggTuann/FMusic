@@ -41,7 +41,10 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsScreen(vm: PlayerViewModel) {
     val ambient by vm.ambientBackground.collectAsState()
+    val showCover by vm.showCoverArt.collectAsState()
     val spectrum by vm.spectrumRing.collectAsState()
+    val coverZoom by vm.coverZoomOnPlay.collectAsState()
+    val showTranslit by vm.showTranslit.collectAsState()
     val sampleRate by vm.sampleRate.collectAsState()
     val lyricOffsetMs by vm.lyricOffsetMs.collectAsState()
 
@@ -79,8 +82,41 @@ fun SettingsScreen(vm: PlayerViewModel) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Sóng nhạc quanh ảnh bìa", color = Color.White, fontSize = 15.sp)
+                Text("Hiển thị ảnh bìa bài hát", color = Color.White, fontSize = 15.sp)
+                IosSwitch(checked = showCover, onCheckedChange = { vm.setShowCoverArt(it) })
+            }
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.14f), thickness = 0.5.dp)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Sóng âm (độc lập ảnh bìa)", color = Color.White, fontSize = 15.sp)
                 IosSwitch(checked = spectrum, onCheckedChange = { vm.setSpectrumRing(it) })
+            }
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.14f), thickness = 0.5.dp)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Zoom ảnh bìa khi phát/dừng", color = Color.White, fontSize = 15.sp)
+                IosSwitch(checked = coverZoom, onCheckedChange = { vm.setCoverZoomOnPlay(it) })
+            }
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.14f), thickness = 0.5.dp)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Phiên âm lời bài hát (không phải Latin)", color = Color.White, fontSize = 15.sp)
+                IosSwitch(checked = showTranslit, onCheckedChange = { vm.setShowTranslit(it) })
             }
         }
 
@@ -153,7 +189,7 @@ fun SettingsScreen(vm: PlayerViewModel) {
         // Card 5: Gioi thieu
         GlassCard {
             Text(
-                text = "FMusic 1.2",
+                text = "FMusic 1.3",
                 color = Color.White,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold

@@ -53,6 +53,7 @@ enum class Screen(val title: String) {
     LYRICS("Lời"),
     QUEUE("Danh sách"),
     EQUALIZER("EQ"),
+    EXTENSIONS("Tiện ích"),
     SETTINGS("Cài đặt")
 }
 
@@ -94,11 +95,16 @@ fun MainScreen(vm: PlayerViewModel) {
                         .navigationBarsPadding()
                         .padding(bottom = 86.dp)
                 ) {
-                    NowPlayingScreen(vm = vm)
+                    NowPlayingScreen(
+                        vm = vm,
+                        onOpenQueue = { screen = Screen.QUEUE },
+                        onOpenEq = { screen = Screen.EQUALIZER }
+                    )
                 }
                 Screen.LYRICS -> LyricsScreen(vm = vm)
                 Screen.QUEUE -> QueueScreen(vm = vm)
                 Screen.EQUALIZER -> EqualizerScreen(vm = vm)
+                Screen.EXTENSIONS -> ExtensionsScreen(vm = vm)
                 Screen.SETTINGS -> SettingsScreen(vm = vm)
             }
         }
@@ -290,11 +296,12 @@ private fun GlassTabBar(
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 when (tab) {
-                    Screen.NOW_PLAYING -> MusicNoteIcon(tint = contentColor, size = 20.dp)
-                    Screen.LYRICS -> QuoteBubbleIcon(tint = contentColor, size = 20.dp)
-                    Screen.QUEUE -> ListBulletIcon(tint = contentColor, size = 20.dp)
-                    Screen.EQUALIZER -> SlidersIcon(tint = contentColor, size = 20.dp)
-                    Screen.SETTINGS -> GearIcon(tint = contentColor, size = 20.dp)
+                    Screen.NOW_PLAYING -> MusicNoteIcon(tint = contentColor, size = 19.dp)
+                    Screen.LYRICS -> QuoteBubbleIcon(tint = contentColor, size = 19.dp)
+                    Screen.QUEUE -> ListBulletIcon(tint = contentColor, size = 19.dp)
+                    Screen.EQUALIZER -> SlidersIcon(tint = contentColor, size = 19.dp)
+                    Screen.EXTENSIONS -> TrayArrowIcon(up = false, tint = contentColor, size = 19.dp)
+                    Screen.SETTINGS -> GearIcon(tint = contentColor, size = 19.dp)
                 }
                 Text(
                     text = tab.title,

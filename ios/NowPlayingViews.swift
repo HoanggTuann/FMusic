@@ -68,45 +68,75 @@ struct AmbientBackground: View {
     }
 }
 
-// MARK: - Artwork + spectrum ring
+// MARK: - Artwork + spectrum ring (độc lập ảnh bìa & sóng âm, có bật/tắt zoom khi phát/dừng)
 struct ArtworkStage: View {
     let cover: UIImage?
     let isPlaying: Bool
+    var showCover: Bool = true
     var showSpectrum: Bool = true
+    var coverZoom: Bool = true
     @ObservedObject var spectrum: SpectrumModel
 
     var body: some View {
         GeometryReader { geo in
             let full = min(geo.size.width, geo.size.height)
-            let art = full * 0.72
-            let radius = art * 0.045
+            let art = full * 0.78
+            let radius = showSpectrum ? art * 0.08 : 0
+            let baseScale: CGFloat = coverZoom ? (isPlaying ? 1.0 : 0.88) : 1.0
 
             ZStack {
+                if showCover {
+                    if showSpectrum {
+                        coverImage(art: art)
+                            .frame(width: art, height: art)
+                            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                                .strokeBorder(.white.opacity(0.14), lineWidth: 0.75))
+                            .drawingGroup()
+                            .shadow(color: .black.opacity(0.45), radius: 18, x: 0, y: 12)
+                    } else {
+                        // Phong cách ảnh 2: ảnh bìa tràn viền phía trên, mờ dần xuống nền ambient
+                        ZStack(alignment: .bottom) {
+                            coverImage(art: geo.size.width)
+                                .frame(width: geo.size.width, height: geo.size.height)
+                                .clipped()
+                            LinearGradient(
+                                colors: [.clear, Color.black.opacity(0.55)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                            .frame(height: 110)
+                        }
+                    }
+                } else if showSpectrum {
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .fill(.white.opacity(0.06))
+                        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .strokeBorder(.white.opacity(0.18), lineWidth: 0.75))
+                        .frame(width: art, height: art)
+                }
+
                 if showSpectrum {
                     SpectrumRing(spectrum: spectrum, artSide: art)
                         .frame(width: full, height: full)
                 }
-
-                Group {
-                    if let cover {
-                        Image(uiImage: cover).resizable().scaledToFill()
-                    } else {
-                        LinearGradient(colors: [Color(white: 0.28), Color(white: 0.1)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing)
-                            .overlay(Image(systemName: "music.note")
-                                .font(.system(size: art * 0.3))
-                                .foregroundStyle(.white.opacity(0.5)))
-                    }
-                }
-                .frame(width: art, height: art)
-                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(.white.opacity(0.10), lineWidth: 0.5))
-                .shadow(color: .black.opacity(0.55), radius: art * 0.09, x: 0, y: art * 0.06)   // drop shadow sâu
             }
             .frame(width: geo.size.width, height: geo.size.height)
-            .scaleEffect((isPlaying ? 1.0 : 0.86) + CGFloat(spectrum.bass) * 0.02)   // thu nhỏ khi pause, "thở" theo bass
-            .animation(.spring(response: 0.5, dampingFraction: 0.7), value: isPlaying)
+            .scaleEffect(baseScale + CGFloat(spectrum.bass) * 0.018)
+            .animation(.spring(response: 0.42, dampingFraction: 0.76), value: baseScale)
+        }
+    }
+
+    @ViewBuilder
+    private func coverImage(art: CGFloat) -> some View {
+        if let cover {
+            Image(uiImage: cover).resizable().scaledToFill()
+        } else {
+            LinearGradient(colors: [Color(white: 0.28), Color(white: 0.1)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+                .overlay(Image(systemName: "music.note")
+                    .font(.system(size: art * 0.28))
+                    .foregroundStyle(.white.opacity(0.5)))
         }
     }
 }
@@ -179,25 +209,30 @@ struct SpectrumRing: View {
     }
 }
 
-// MARK: - Progress bar
+// MARK: - Progress bar (thanh mảnh + vạch đứng + badge định dạng ở giữa)
 struct PlayerProgressBar: View {
     let position: Double
     let duration: Double
+    var formatBadge: String = ""
     let onSeek: (Double) -> Void
     @State private var dragFraction: Double?
 
     var body: some View {
-        let frac = dragFraction ?? (duration > 0 ? position / duration : 0)
+        let frac = min(max(dragFraction ?? (duration > 0 ? position / duration : 0), 0), 1)
         let shown = frac * duration
 
-        VStack(spacing: 4) {
+        VStack(spacing: 6) {
             GeometryReader { geo in
+                let fillW = geo.size.width * CGFloat(frac)
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.25))
-                    Capsule().fill(.white.opacity(0.9))
-                        .frame(width: max(0, geo.size.width * CGFloat(min(max(frac, 0), 1))))
+                        .frame(height: dragFraction == nil ? 3.5 : 5)
+                    Capsule().fill(.white.opacity(0.92))
+                        .frame(width: max(0, fillW), height: dragFraction == nil ? 3.5 : 5)
+                    Capsule().fill(.white)
+                        .frame(width: 3.5, height: dragFraction == nil ? 14 : 18)
+                        .offset(x: max(0, min(geo.size.width - 3.5, fillW - 1.75)))
                 }
-                .frame(height: dragFraction == nil ? 6 : 10)
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .gesture(
@@ -211,15 +246,21 @@ struct PlayerProgressBar: View {
                 )
             }
             .frame(height: 24)
-            .animation(.easeOut(duration: 0.15), value: dragFraction == nil)
+            .animation(.easeOut(duration: 0.14), value: dragFraction == nil)
 
             HStack {
-                Text(Self.format(shown))
+                Text(Self.format(shown)).font(.caption2.monospacedDigit()).opacity(0.72)
                 Spacer()
-                Text("-" + Self.format(max(0, duration - shown)))
+                if !formatBadge.isEmpty {
+                    Text(formatBadge)
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 10).padding(.vertical, 3.5)
+                        .background(Color.white.opacity(0.14), in: Capsule())
+                        .opacity(0.9)
+                }
+                Spacer()
+                Text(duration > 0 ? Self.format(duration) : "-:--").font(.caption2.monospacedDigit()).opacity(0.72)
             }
-            .font(.caption2.monospacedDigit())
-            .opacity(0.6)
         }
     }
 

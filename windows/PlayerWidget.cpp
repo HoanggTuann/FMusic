@@ -18,7 +18,14 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QCloseEvent>
+#include <QEventLoop>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QScreen>
+#include <QStandardPaths>
 #include <QUrl>
+#include <thread>
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -206,6 +213,13 @@ const char* const kFreqLabels[Equalizer::kBands] = {"31", "62", "125", "250", "5
 QFont uiFont(int px, bool semibold = false) {
     QFont f(semibold ? "Segoe UI Semibold" : "Segoe UI");
     f.setPixelSize(px);
+    return f;
+}
+
+QFont uiFontWeight(int px, QFont::Weight w) {
+    QFont f(QStringLiteral("Segoe UI"));
+    f.setPixelSize(px);
+    f.setWeight(w);
     return f;
 }
 
@@ -402,9 +416,11 @@ PlayerWidget::PlayerWidget(QWidget* parent) : QWidget(parent) {
     loadSettings(true);
     loadEq();
     applyVolume();
+    initExtensions();
 
     connect(&tick_, &QTimer::timeout, this, [this] { onTick(); });
     tick_.start(100);
+    frame_.setTimerType(Qt::PreciseTimer);
     connect(&frame_, &QTimer::timeout, this, [this] { update(); });
     clock_.start();
     updateFrameTimer();
@@ -464,9 +480,14 @@ void PlayerWidget::scheduleAudioCheck() {
 void PlayerWidget::updateFrameTimer() {
     const bool wantRender = isVisible() && !isMinimized() && !displayOff_;
     if (wantRender) {
-        if (!frame_.isActive()) {
+        double hz = 60.0;
+        if (QScreen* scr = screen()) {
+            if (scr->refreshRate() >= 24.0 && scr->refreshRate() <= 360.0) hz = scr->refreshRate();
+        }
+        const int intervalMs = std::clamp(int(std::round(1000.0 / hz)), 4, 16);
+        if (!frame_.isActive() || frame_.interval() != intervalMs) {
             lastMs_ = clock_.elapsed();
-            frame_.start(16);
+            frame_.start(intervalMs);
             update();
         }
     } else {
@@ -589,6 +610,18 @@ void PlayerWidget::loadIndex(int i, bool autoplay) {
     const TrackInfo& ti = player_.info();
     title_  = fromUtf8(ti.title);
     artist_ = fromUtf8(ti.artist);
+    {
+        QStringList fmtParts;
+        if (!ti.codecName.empty()) fmtParts << fromUtf8(ti.codecName);
+        if (ti.bitsPerSample > 0) fmtParts << QString("%1-bit").arg(ti.bitsPerSample);
+        if (ti.sampleRate > 0) {
+            const double khz = ti.sampleRate / 1000.0;
+            fmtParts << QString("%1 kHz").arg(std::abs(khz - std::round(khz)) < 0.05
+                                              ? QString::number(int(std::round(khz)))
+                                              : QString::number(khz, 'f', 1));
+        }
+        formatBadge_ = fmtParts.join(QStringLiteral(" · "));
+    }
     tr.title = title_; tr.artist = artist_; tr.duration = ti.duration; tr.probed = true;
     setWindowTitle(artist_.isEmpty() ? title_ : title_ + " — " + artist_);
 
@@ -809,6 +842,12 @@ void PlayerWidget::handlePanelPress(const QPointF& pt, Qt::MouseButton b) {
     switch (shownPanel_) {
     case Panel::Lyrics: {
         if (b != Qt::LeftButton) break;
+        if (lyricTranslitRect_.contains(pt)) {
+            setShowTranslit_ = !setShowTranslit_;
+            lyricLayoutW_ = -1;
+            saveSettings();
+            break;
+        }
         const auto& lines = lyrics_.lines();
         for (int i = 0; i < lyricH_.size() && i < int(lines.size()); ++i) {
             const QRectF r(panelInner().left(), listTop() + lyricY_[i] - lyricScroll_, panelInner().width(), lyricH_[i]);
@@ -839,6 +878,18 @@ void PlayerWidget::handlePanelPress(const QPointF& pt, Qt::MouseButton b) {
             saveEq();
             break;
         }
+        if (eqModeRects_[0].contains(pt) && eqBandCount_ != 10) {
+            eqBandCount_ = 10;
+            player_.eq().setBandCount(10);
+            saveEq();
+            break;
+        }
+        if (eqModeRects_[1].contains(pt) && eqBandCount_ != 20) {
+            eqBandCount_ = 20;
+            player_.eq().setBandCount(20);
+            saveEq();
+            break;
+        }
         if (eqSaveRect_.contains(pt)) {
             saveEqPreset();
             break;
@@ -857,7 +908,7 @@ void PlayerWidget::handlePanelPress(const QPointF& pt, Qt::MouseButton b) {
             }
         }
         const EqGeom g = eqGeom();
-        for (int k = 0; k < Equalizer::kBands; ++k) {
+        for (int k = 0; k < eqBandCount_; ++k) {
             if (QRectF(g.left + k * g.colW, g.top - 12, g.colW, g.h + 24).contains(pt)) {
                 eqDrag_ = k;
                 setEqFromY(k, pt.y());
@@ -866,9 +917,55 @@ void PlayerWidget::handlePanelPress(const QPointF& pt, Qt::MouseButton b) {
         }
         break;
     }
+    case Panel::Extensions: {
+        if (b != Qt::LeftButton) break;
+        if (extImportFileRect_.contains(pt)) { importExtArchive(); break; }
+        if (extImportRepoRect_.contains(pt)) { importExtFromGitHub(); break; }
+        if (extSearchBoxRect_.contains(pt)) {
+            bool ok = false;
+            const QString q = QInputDialog::getText(this, QStringLiteral("Tìm nhạc qua Extension"),
+                                                    QStringLiteral("Nhập tên bài hát / nghệ sĩ:"),
+                                                    QLineEdit::Normal, extSearchQuery_, &ok);
+            if (ok && !q.trimmed().isEmpty()) {
+                extSearchQuery_ = q.trimmed();
+                searchWithExtensions();
+            }
+            break;
+        }
+        const QRectF in = panelInner();
+        double curY = in.top() + 136.0 - extScroll_;
+        for (size_t i = 0; i < extensions_.size(); ++i) {
+            const QRectF row(in.left(), curY, in.width(), 50.0);
+            const QRectF swR(row.right() - 86, row.center().y() - 13, 44, 26);
+            const QRectF delR(row.right() - 34, row.center().y() - 13, 30, 26);
+            if (swR.contains(pt)) {
+                extHost_.setEnabled(extensions_[i].id, !extensions_[i].enabled);
+                refreshExtensions();
+                return;
+            }
+            if (delR.contains(pt)) {
+                extHost_.removeExtension(extensions_[i].id);
+                refreshExtensions();
+                return;
+            }
+            curY += 56.0;
+        }
+        if (!extSearchResults_.empty()) {
+            curY += 32.0;
+            for (size_t i = 0; i < extSearchResults_.size(); ++i) {
+                const QRectF row(in.left(), curY, in.width(), 52.0);
+                if (row.contains(pt)) {
+                    playExtTrack(int(i));
+                    return;
+                }
+                curY += 56.0;
+            }
+        }
+        break;
+    }
     case Panel::Settings: {
         if (b != Qt::LeftButton) break;
-        // Kiểm tra nút sample rate (hàng 4)
+        // Kiểm tra nút sample rate (hàng 6)
         for (int i = 0; i < 3; ++i) {
             if (srRects_[i].contains(pt)) {
                 const int rates[3] = { 44100, 48000, 96000 };
@@ -881,11 +978,13 @@ void PlayerWidget::handlePanelPress(const QPointF& pt, Qt::MouseButton b) {
                 return;
             }
         }
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 6; ++i) {
             const QRectF r = settingsRow(i);
             if (!r.contains(pt)) continue;
             if (i == 0) { setAmbient_ = !setAmbient_; saveSettings(); }
-            else if (i == 1) { setSpectrum_ = !setSpectrum_; saveSettings(); }
+            else if (i == 1) { setShowCover_ = !setShowCover_; saveSettings(); }
+            else if (i == 2) { setSpectrum_ = !setSpectrum_; saveSettings(); }
+            else if (i == 3) { setCoverZoom_ = !setCoverZoom_; saveSettings(); }
             else { setDrag_ = i; setSettingFromX(i, pt.x()); }
             break;
         }
@@ -898,9 +997,11 @@ void PlayerWidget::handlePanelPress(const QPointF& pt, Qt::MouseButton b) {
 void PlayerWidget::mousePressEvent(QMouseEvent* e) {
     if (displayOff_) { displayOff_ = false; updateFrameTimer(); }
     const QPointF pt = e->position();
-    // v1.1: Thứ tự nav chuẩn: 0=Đang phát, 1=Lời, 2=Danh sách, 3=EQ, 4=Cài đặt
-    static const Panel navPanels[5] = { Panel::None, Panel::Lyrics, Panel::Queue, Panel::Eq, Panel::Settings };
-    for (int k = 0; k < 5; ++k) {
+    // v1.3: Thứ tự nav: 0=Đang phát, 1=Lời, 2=Danh sách, 3=EQ, 4=Tiện ích, 5=Cài đặt
+    static const Panel navPanels[6] = {
+        Panel::None, Panel::Lyrics, Panel::Queue, Panel::Eq, Panel::Extensions, Panel::Settings
+    };
+    for (int k = 0; k < 6; ++k) {
         if (navRects_[k].contains(pt)) {
             if (e->button() == Qt::LeftButton) {
                 if (k == 0) panel_ = Panel::None;
@@ -925,7 +1026,7 @@ void PlayerWidget::mousePressEvent(QMouseEvent* e) {
 void PlayerWidget::mouseDoubleClickEvent(QMouseEvent* e) {
     if (panel_ == Panel::Eq && panelAnim_ > 0.5f && e->button() == Qt::LeftButton) {
         const EqGeom g = eqGeom();
-        for (int k = 0; k < Equalizer::kBands; ++k) {
+        for (int k = 0; k < eqBandCount_; ++k) {
             if (QRectF(g.left + k * g.colW, g.top - 12, g.colW, g.h + 24).contains(e->position())) {
                 player_.eq().setGain(k, 0.f);                 // nhấp đúp = đưa băng về 0 dB
                 eqPreset_ = -1;
@@ -967,6 +1068,9 @@ void PlayerWidget::wheelEvent(QWheelEvent* e) {
         lyricManual_ = 3.0; // tạm dừng snap trong 3 giây
     } else if (panel_ == Panel::Queue && panelAnim_ > 0.5f) {
         queueScroll_ = std::clamp(queueScroll_ - d * 0.7, 0.0, std::max(0.0, playlist_.size() * kRowH - panelInner().height() + 80));
+    } else if (panel_ == Panel::Extensions && panelAnim_ > 0.5f) {
+        const double totalH = extensions_.size() * 56.0 + (extSearchResults_.empty() ? 0.0 : (36.0 + extSearchResults_.size() * 56.0));
+        extScroll_ = std::clamp(extScroll_ - d * 0.7, 0.0, std::max(0.0, totalH - panelInner().height() + 180));
     } else {
         volume_ = std::clamp(volume_ + (d > 0 ? 0.04 : -0.04), 0.0, 1.0);
         applyVolume();
@@ -1019,6 +1123,14 @@ void PlayerWidget::dropEvent(QDropEvent* e) {
                 loadEqPreset(f);
                 return;
             }
+            if (f.endsWith(QStringLiteral(".spotiflac-ext"), Qt::CaseInsensitive)) {
+                auto r = extHost_.importArchiveFile(f.toUtf8().toStdString());
+                extStatus_ = r.ok ? QStringLiteral("Đã cài extension!") : fromUtf8(r.error);
+                refreshExtensions();
+                panel_ = Panel::Extensions;
+                shownPanel_ = Panel::Extensions;
+                return;
+            }
             files << f;
         }
     }
@@ -1063,7 +1175,7 @@ PlayerWidget::EqGeom PlayerWidget::eqGeom() const {
     const QRectF in = panelInner();
     const double top = in.top() + 148.0;
     const double h = std::max(120.0, in.bottom() - top - 70.0);
-    const double colW = in.width() / Equalizer::kBands;
+    const double colW = in.width() / std::max(1, eqBandCount_);
     return EqGeom{ in.left(), top, h, colW };
 }
 
@@ -1080,8 +1192,11 @@ void PlayerWidget::loadEq() {
     QSettings s("FMusic", "Player");
     const bool on = s.value("eq/enabled", false).toBool();
     player_.eq().setEnabled(on);
+    eqBandCount_ = s.value("eq/bandCount", Equalizer::kBands).toInt();
+    if (eqBandCount_ != 10 && eqBandCount_ != 20) eqBandCount_ = 10;
+    player_.eq().setBandCount(eqBandCount_);
     eqPreset_ = s.value("eq/preset", 0).toInt();
-    for (int i = 0; i < Equalizer::kBands; ++i) {
+    for (int i = 0; i < eqBandCount_; ++i) {
         const float db = s.value(QString("eq/band_%1").arg(i), 0.0).toFloat();
         player_.eq().setGain(i, db);
     }
@@ -1090,8 +1205,9 @@ void PlayerWidget::loadEq() {
 void PlayerWidget::saveEq() {
     QSettings s("FMusic", "Player");
     s.setValue("eq/enabled", player_.eq().enabled());
+    s.setValue("eq/bandCount", eqBandCount_);
     s.setValue("eq/preset", eqPreset_);
-    for (int i = 0; i < Equalizer::kBands; ++i)
+    for (int i = 0; i < eqBandCount_; ++i)
         s.setValue(QString("eq/band_%1").arg(i), player_.eq().gain(i));
 }
 
@@ -1123,7 +1239,7 @@ void PlayerWidget::computeLayout() {
     openRect_ = QRectF();
 
     panelRect_ = QRectF(W - panelW * panelAnim_ + 4, 18, panelW - 22, H - 36);
-    for (int k = 0; k < 5; ++k) navRects_[k] = QRectF(8, 74 + k * 68, kSidebarW - 16, 62);
+    for (int k = 0; k < 6; ++k) navRects_[k] = QRectF(8, 70 + k * 62, kSidebarW - 16, 56);
 }
 
 void PlayerWidget::ensureShadow() {
@@ -1153,21 +1269,22 @@ void PlayerWidget::paintEvent(QPaintEvent*) {
     lastMs_ = now;
     const double t = double(now) / 1000.0;
 
-    // v1.1: Hoạt ảnh siêu mượt, loại bỏ khựng
-    bgAngle_ += float(dt_ * 3.5); // góc xoay nền ambient tăng liên tục
+    // v1.3: Hoạt ảnh siêu mượt dùng hệ số exp(-k*dt) độc lập tốc độ khung hình
+    auto smoothStep = [&](double k) { return float(1.0 - std::exp(-k * dt_)); };
+    bgAngle_ += float(dt_ * 3.5);
     if (bgAngle_ > 3600.f) bgAngle_ -= 3600.f;
 
     float bands[kBands] = {0};
     const float bass = player_.spectrum(bands);
-    bassSmooth_ += (bass - bassSmooth_) * float(std::min(1.0, dt_ * 12.0));
+    bassSmooth_ += (bass - bassSmooth_) * smoothStep(14.0);
 
-    const float target = player_.playing() ? 1.0f : 0.86f;
-    artScale_ += (target - artScale_) * float(std::min(1.0, dt_ * 9.0));
+    const float target = setCoverZoom_ ? (player_.playing() ? 1.0f : 0.88f) : 1.0f;
+    artScale_ += (target - artScale_) * smoothStep(11.0);
     bgFade_ = std::min(1.f, bgFade_ + float(dt_ / 0.85));
 
     const float panelTarget = panel_ != Panel::None ? 1.f : 0.f;
-    panelAnim_ += (panelTarget - panelAnim_) * float(std::min(1.0, dt_ * 10.0));
-    if (std::abs(panelTarget - panelAnim_) < 0.003f) panelAnim_ = panelTarget;
+    panelAnim_ += (panelTarget - panelAnim_) * smoothStep(13.0);
+    if (std::abs(panelTarget - panelAnim_) < 0.002f) panelAnim_ = panelTarget;
 
     QPainter p(this);
     p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform | QPainter::TextAntialiasing);
@@ -1218,6 +1335,7 @@ void PlayerWidget::drawBackground(QPainter& p, double t) {
 }
 
 void PlayerWidget::drawArtAndSpectrum(QPainter& p, const float* bands) {
+    if (!setShowCover_ && !setSpectrum_) return;
     ensureShadow();
     const double s = artScale_ * (1.0 + 0.02 * bassSmooth_);        // nhịp bass làm ảnh "thở" nhẹ
     const QPointF c = artRect_.center();
@@ -1228,22 +1346,30 @@ void PlayerWidget::drawArtAndSpectrum(QPainter& p, const float* bands) {
     p.scale(s, s);
     p.translate(-c);
 
-    // Drop shadow
-    if (!shadowPix_.isNull()) {
-        p.drawPixmap(QPointF(artRect_.left() - shadowPad_, artRect_.top() - shadowPad_ + art * 0.06), shadowPix_);
+    if (setShowCover_) {
+        // Drop shadow
+        if (!shadowPix_.isNull()) {
+            p.drawPixmap(QPointF(artRect_.left() - shadowPad_, artRect_.top() - shadowPad_ + art * 0.06), shadowPix_);
+        }
+
+        // Ảnh bìa
+        if (!cover_.isNull()) {
+            p.drawPixmap(artRect_, cover_, QRectF(cover_.rect()));
+        }
+
+        // Viền trắng mờ quanh bìa
+        p.setPen(QPen(QColor(255, 255, 255, 28), 1));
+        p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(artRect_, art * kCorner, art * kCorner);
+    } else if (setSpectrum_) {
+        // Khung kính tối mờ khi tắt ảnh bìa nhưng vẫn bật sóng âm
+        p.setPen(QPen(QColor(255, 255, 255, 36), 1.2));
+        p.setBrush(QColor(255, 255, 255, 14));
+        p.drawRoundedRect(artRect_, art * kCorner, art * kCorner);
+        p.setBrush(Qt::NoBrush);
     }
 
-    // Ảnh bìa
-    if (!cover_.isNull()) {
-        p.drawPixmap(artRect_, cover_, QRectF(cover_.rect()));
-    }
-
-    // Viền trắng mờ quanh bìa
-    p.setPen(QPen(QColor(255, 255, 255, 28), 1));
-    p.setBrush(Qt::NoBrush);
-    p.drawRoundedRect(artRect_, art * kCorner, art * kCorner);
-
-    // Spectrum ring (96 radial bars)
+    // Spectrum ring (96 radial bars - độc lập với ảnh bìa)
     if (setSpectrum_) {
         const double gap = art * 0.025, maxLen = art * 0.10;
         const QRectF ring = artRect_.adjusted(-gap, -gap, gap, gap);
@@ -1274,19 +1400,31 @@ void PlayerWidget::drawArtAndSpectrum(QPainter& p, const float* bands) {
 void PlayerWidget::drawTexts(QPainter& p) {
     const double cx = mainX_ + mainW_ / 2, art = artRect_.width();
     const double tw = std::min(mainW_ - 40, std::max(art * 1.5, 320.0));
-    QFont tf("Segoe UI Semibold");
-    tf.setPixelSize(int(std::max(18.0, art * 0.055)));
-    QFont af("Segoe UI");
-    af.setPixelSize(int(std::max(15.0, art * 0.042)));
+    QFont tf = uiFontWeight(int(std::max(18.0, art * 0.055)), QFont::Bold);
+    QFont af = uiFontWeight(int(std::max(15.0, art * 0.042)), QFont::Medium);
 
     p.setFont(tf);
-    p.setPen(QColor(255, 255, 255, 240));
+    p.setPen(QColor(255, 255, 255, 242));
     p.drawText(QRectF(cx - tw / 2, titleY_, tw, tf.pixelSize() * 1.5), Qt::AlignCenter,
                QFontMetrics(tf).elidedText(title_, Qt::ElideRight, int(tw)));
     p.setFont(af);
-    p.setPen(QColor(255, 255, 255, 150));
-    p.drawText(QRectF(cx - tw / 2, titleY_ + tf.pixelSize() * 1.55, tw, af.pixelSize() * 1.5), Qt::AlignCenter,
+    p.setPen(QColor(255, 255, 255, 165));
+    p.drawText(QRectF(cx - tw / 2, titleY_ + tf.pixelSize() * 1.45, tw, af.pixelSize() * 1.4), Qt::AlignCenter,
                QFontMetrics(af).elidedText(artist_, Qt::ElideRight, int(tw)));
+
+    if (!formatBadge_.isEmpty()) {
+        QFont bf = uiFontWeight(11, QFont::DemiBold);
+        const QFontMetrics fm(bf);
+        const double bw = std::min(tw, fm.horizontalAdvance(formatBadge_) + 20.0);
+        const QRectF pill(cx - bw / 2.0, titleY_ + tf.pixelSize() * 1.45 + af.pixelSize() * 1.38, bw, 19);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(255, 255, 255, 26));
+        p.drawRoundedRect(pill, 9.5, 9.5);
+        p.setFont(bf);
+        p.setPen(QColor(255, 255, 255, 185));
+        p.drawText(pill, Qt::AlignCenter, formatBadge_);
+        p.setBrush(Qt::NoBrush);
+    }
 }
 
 void PlayerWidget::drawProgress(QPainter& p) {
@@ -1294,7 +1432,7 @@ void PlayerWidget::drawProgress(QPainter& p) {
     const double pos = dragging_ ? dragPos_ : player_.position();
     const double frac = dur > 0 ? std::clamp(pos / dur, 0.0, 1.0) : 0.0;
     const float want = (dragging_ || hoverProg_) ? 9.f : 5.f;
-    progThick_ += (want - progThick_) * 0.3f;
+    progThick_ += (want - progThick_) * float(1.0 - std::exp(-18.0 * dt_));
 
     const double cy = progRect_.center().y(), h = progThick_;
     const QRectF track(progRect_.left(), cy - h / 2, progRect_.width(), h);
@@ -1382,10 +1520,12 @@ void PlayerWidget::drawSidebar(QPainter& p) {
     p.setPen(QColor(255, 255, 255, 235));
     p.drawText(QRectF(0, 20, kSidebarW, 22), Qt::AlignCenter, QStringLiteral("FMusic"));
 
-    static const char* const labels[5] = { "Đang phát", "Lời", "Danh sách", "EQ", "Cài đặt" };
-    static const Panel navPanels[5] = { Panel::None, Panel::Lyrics, Panel::Queue, Panel::Eq, Panel::Settings };
+    static const char* const labels[6] = { "Đang phát", "Lời", "Danh sách", "EQ", "Tiện ích", "Cài đặt" };
+    static const Panel navPanels[6] = {
+        Panel::None, Panel::Lyrics, Panel::Queue, Panel::Eq, Panel::Extensions, Panel::Settings
+    };
 
-    for (int k = 0; k < 5; ++k) {
+    for (int k = 0; k < 6; ++k) {
         const QRectF r = navRects_[k];
         const bool on = panel_ == navPanels[k];
         if (on) {
@@ -1395,7 +1535,7 @@ void PlayerWidget::drawSidebar(QPainter& p) {
             p.setBrush(Qt::NoBrush);
         }
         const QColor col(255, 255, 255, on ? 255 : 150);
-        const QPointF c(r.center().x(), r.top() + 22);
+        const QPointF c(r.center().x(), r.top() + 20);
         p.setBrush(Qt::NoBrush);
         p.setPen(QPen(col, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         switch (k) {
@@ -1410,7 +1550,7 @@ void PlayerWidget::drawSidebar(QPainter& p) {
             break;
         }
         case 1:                                             // lời: dấu trích dẫn "Lời"
-            p.setFont(uiFont(28, true));
+            p.setFont(uiFont(26, true));
             p.setPen(col);
             p.drawText(QRectF(c.x() - 16, c.y() - 15, 32, 34), Qt::AlignCenter, QStringLiteral("“"));
             break;
@@ -1429,6 +1569,13 @@ void PlayerWidget::drawSidebar(QPainter& p) {
                 p.setBrush(Qt::NoBrush);
             }
             break;
+        case 4: {                                           // Tiện ích: khối ghép
+            p.drawRoundedRect(QRectF(c.x() - 9, c.y() - 9, 8, 8), 2, 2);
+            p.drawRoundedRect(QRectF(c.x() + 1, c.y() - 9, 8, 8), 2, 2);
+            p.drawRoundedRect(QRectF(c.x() - 9, c.y() + 1, 8, 8), 2, 2);
+            p.drawRoundedRect(QRectF(c.x() + 2, c.y() + 2, 7, 7), 2, 2);
+            break;
+        }
         default:                                            // bánh răng cài đặt
             p.drawEllipse(c, 4.5, 4.5);
             for (int i = 0; i < 8; ++i) {
@@ -1440,7 +1587,7 @@ void PlayerWidget::drawSidebar(QPainter& p) {
         }
         p.setFont(uiFont(10, on));
         p.setPen(col);
-        p.drawText(QRectF(r.left() - 4, r.top() + 40, r.width() + 8, 16), Qt::AlignCenter, QString::fromUtf8(labels[k]));
+        p.drawText(QRectF(r.left() - 4, r.top() + 36, r.width() + 8, 16), Qt::AlignCenter, QString::fromUtf8(labels[k]));
     }
     p.setBrush(Qt::NoBrush);
 }
@@ -1455,10 +1602,11 @@ void PlayerWidget::drawPanel(QPainter& p) {
     p.drawRoundedRect(panelRect_, 18, 18);
 
     switch (shownPanel_) {
-    case Panel::Lyrics:   drawLyrics(p);   break;
-    case Panel::Queue:    drawQueue(p);    break;
-    case Panel::Eq:       drawEq(p);       break;
-    case Panel::Settings: drawSettings(p); break;
+    case Panel::Lyrics:     drawLyrics(p);     break;
+    case Panel::Queue:      drawQueue(p);      break;
+    case Panel::Eq:         drawEq(p);         break;
+    case Panel::Extensions: drawExtensions(p); break;
+    case Panel::Settings:   drawSettings(p);   break;
     default: break;
     }
     p.restore();
@@ -1466,15 +1614,21 @@ void PlayerWidget::drawPanel(QPainter& p) {
 
 // ---- Lời bài hát ----
 void PlayerWidget::layoutLyrics(double width) {
-    const QFontMetrics fm(uiFont(26, true));
+    const QFontMetrics fmMain(uiFontWeight(26, QFont::ExtraBold));
+    const QFontMetrics fmSub(uiFontWeight(15, QFont::Bold));
     const auto& lines = lyrics_.lines();
     lyricH_.resize(int(lines.size()));
     lyricY_.resize(int(lines.size()));
     double y = 0.0;
     for (size_t i = 0; i < lines.size(); ++i) {
         const QString s = fromUtf8(lines[i].text);
-        const double h = s.isEmpty() ? fm.height() * 0.6
-                                     : fm.boundingRect(QRect(0, 0, int(width), 1000), Qt::TextWordWrap, s).height() + 18.0;
+        const QString tr = setShowTranslit_ ? fromUtf8(lines[i].translit) : QString();
+        double h = s.isEmpty() ? fmMain.height() * 0.6
+                               : fmMain.boundingRect(QRect(0, 0, int(width), 1000), Qt::TextWordWrap, s).height() + 8.0;
+        if (!tr.isEmpty()) {
+            h += fmSub.boundingRect(QRect(0, 0, int(width), 1000), Qt::TextWordWrap, tr).height() + 4.0;
+        }
+        h += 12.0;
         lyricH_[int(i)] = h;
         lyricY_[int(i)] = y;
         y += h;
@@ -1486,6 +1640,20 @@ void PlayerWidget::layoutLyrics(double width) {
 void PlayerWidget::drawLyrics(QPainter& p) {
     const QRectF in = panelInner();
     if (int(in.width()) != lyricLayoutW_) layoutLyrics(in.width());
+
+    // Header + nút bật/tắt phiên âm [文A]
+    p.setPen(QColor(255, 255, 255, 240));
+    p.setFont(uiFont(20, true));
+    p.drawText(QRectF(in.left(), in.top(), in.width() * 0.6, 32), Qt::AlignLeft | Qt::AlignVCenter,
+               QStringLiteral("Lời bài hát"));
+    lyricTranslitRect_ = QRectF(in.right() - 88, in.top() + 2, 88, 28);
+    p.setPen(Qt::NoPen);
+    p.setBrush(setShowTranslit_ ? QColor(255, 255, 255, 235) : QColor(255, 255, 255, 38));
+    p.drawRoundedRect(lyricTranslitRect_, 14, 14);
+    p.setBrush(Qt::NoBrush);
+    p.setPen(setShowTranslit_ ? QColor(18, 18, 24) : QColor(255, 255, 255, 220));
+    p.setFont(uiFontWeight(12, QFont::Bold));
+    p.drawText(lyricTranslitRect_, Qt::AlignCenter, QStringLiteral("文A Phiên âm"));
 
     const auto& lines = lyrics_.lines();
     if (lines.empty()) {
@@ -1505,26 +1673,41 @@ void PlayerWidget::drawLyrics(QPainter& p) {
 
     // Tự cuộn mượt
     if (lyricSnap_ && curIdx >= 0 && curIdx < lyricY_.size()) {
-        const double targetY = lyricY_[curIdx] - in.height() * 0.35;
-        lyricScroll_ += (targetY - lyricScroll_) * std::min(1.0, dt_ * 5.0);
+        const double targetY = lyricY_[curIdx] - (in.height() - 56.0) * 0.35;
+        lyricScroll_ += (targetY - lyricScroll_) * (1.0 - std::exp(-6.5 * dt_));
     }
     if (lyricManual_ > 0.0) {
         lyricManual_ -= dt_;
         if (lyricManual_ <= 0.0) lyricSnap_ = true;
     }
 
+    const double top = listTop();
     p.save();
-    p.setClipRect(in);
+    p.setClipRect(QRectF(in.left(), top - 6, in.width(), in.bottom() - top + 6));
     for (int i = 0; i < int(lines.size()); ++i) {
-        const double y = listTop() + lyricY_[i] - lyricScroll_;
-        if (y + lyricH_[i] < in.top() || y > in.bottom()) continue;
+        const double y = top + lyricY_[i] - lyricScroll_;
+        if (y + lyricH_[i] < top - 8 || y > in.bottom()) continue;
 
         const bool act = (i == curIdx);
-        p.setFont(uiFont(act ? 26 : 22, act));
-        p.setPen(act ? QColor(255, 255, 255, 255) : QColor(255, 255, 255, 80));
+        const QFont mainF = uiFontWeight(act ? 26 : 22, act ? QFont::ExtraBold : QFont::Bold);
+        p.setFont(mainF);
+        p.setPen(act ? QColor(255, 255, 255, 255) : QColor(255, 255, 255, 92));
         const QString s = fromUtf8(lines[size_t(i)].text);
-        p.drawText(QRectF(in.left(), y, in.width(), lyricH_[i]),
-                   Qt::AlignLeft | Qt::TextWordWrap, s.isEmpty() ? QStringLiteral("♪") : s);
+        const QString displayText = s.isEmpty() ? QStringLiteral("♪") : s;
+        const QRect mainBounds = QFontMetrics(mainF).boundingRect(
+            QRect(0, 0, int(in.width()), 1000), Qt::TextWordWrap, displayText);
+        p.drawText(QRectF(in.left(), y, in.width(), mainBounds.height() + 6),
+                   Qt::AlignLeft | Qt::TextWordWrap, displayText);
+
+        if (setShowTranslit_ && !lines[size_t(i)].translit.empty()) {
+            const QString tr = fromUtf8(lines[size_t(i)].translit);
+            const QFont subF = uiFontWeight(act ? 15 : 13, QFont::Bold);
+            p.setFont(subF);
+            p.setPen(act ? QColor(255, 255, 255, 195) : QColor(255, 255, 255, 68));
+            const double subY = y + mainBounds.height() + 6.0;
+            p.drawText(QRectF(in.left(), subY, in.width(), std::max(18.0, lyricH_[i] - mainBounds.height() - 6.0)),
+                       Qt::AlignLeft | Qt::TextWordWrap, tr);
+        }
     }
     p.restore();
 }
@@ -1610,8 +1793,21 @@ void PlayerWidget::drawEq(QPainter& p) {
 
     p.setPen(QColor(255, 255, 255, 240));
     p.setFont(uiFont(20, true));
-    p.drawText(QRectF(in.left(), in.top(), in.width() * 0.6, 34), Qt::AlignLeft | Qt::AlignVCenter,
+    p.drawText(QRectF(in.left(), in.top(), in.width() * 0.4, 34), Qt::AlignLeft | Qt::AlignVCenter,
                QStringLiteral("Equalizer"));
+
+    // Chọn chế độ 10 dải / 20 dải chi tiết
+    eqModeRects_[0] = QRectF(in.right() - 186, in.top() + 4, 58, 26);
+    eqModeRects_[1] = QRectF(in.right() - 124, in.top() + 4, 68, 26);
+    for (int m = 0; m < 2; ++m) {
+        const bool active = (m == 0 ? eqBandCount_ == 10 : eqBandCount_ == 20);
+        p.setPen(Qt::NoPen);
+        p.setBrush(active ? QColor(255, 255, 255, 235) : QColor(255, 255, 255, 36));
+        p.drawRoundedRect(eqModeRects_[m], 13, 13);
+        p.setPen(active ? QColor(18, 18, 24) : QColor(255, 255, 255, 215));
+        p.setFont(uiFont(11, true));
+        p.drawText(eqModeRects_[m], Qt::AlignCenter, m == 0 ? QStringLiteral("10 dải") : QStringLiteral("20 dải"));
+    }
 
     // Công tắc bật/tắt
     const QRectF sw = eqToggleRect();
@@ -1636,30 +1832,39 @@ void PlayerWidget::drawEq(QPainter& p) {
         p.drawText(r, Qt::AlignCenter, QString::fromUtf8(Equalizer::presetName(i)));
     }
 
-    // 10 thanh trượt dọc
+    // 10 hoặc 20 thanh trượt dọc
     const EqGeom g = eqGeom();
+    const int nBands = eqBandCount_;
     const double dim = on ? 1.0 : 0.45;
     const double zeroY = g.top + g.h / 2;
+    const double trackW = nBands > 10 ? 2.6 : 4.0;
+    const double knobR = nBands > 10 ? 5.8 : 8.5;
     p.setPen(QPen(QColor(255, 255, 255, int(40 * dim)), 1, Qt::DashLine));
-    p.drawLine(QPointF(g.left + 6, zeroY), QPointF(g.left + g.colW * Equalizer::kBands - 6, zeroY));
-    for (int k = 0; k < Equalizer::kBands; ++k) {
+    p.drawLine(QPointF(g.left + 6, zeroY), QPointF(g.left + g.colW * nBands - 6, zeroY));
+    for (int k = 0; k < nBands; ++k) {
         const double x = g.left + (k + 0.5) * g.colW;
         const float db = eq.gain(k);
         const double ky = g.top + g.h * (1.0 - (db + 12.0) / 24.0);
-        p.setPen(QPen(QColor(255, 255, 255, int(70 * dim)), 4, Qt::SolidLine, Qt::RoundCap));
+        p.setPen(QPen(QColor(255, 255, 255, int(70 * dim)), trackW, Qt::SolidLine, Qt::RoundCap));
         p.drawLine(QPointF(x, g.top), QPointF(x, g.top + g.h));
-        p.setPen(QPen(QColor(255, 255, 255, int(235 * dim)), 4, Qt::SolidLine, Qt::RoundCap));
+        p.setPen(QPen(QColor(255, 255, 255, int(235 * dim)), trackW, Qt::SolidLine, Qt::RoundCap));
         p.drawLine(QPointF(x, zeroY), QPointF(x, ky));
         p.setPen(Qt::NoPen);
         p.setBrush(QColor(255, 255, 255, int(255 * dim)));
-        p.drawEllipse(QPointF(x, ky), 8.5, 8.5);
+        p.drawEllipse(QPointF(x, ky), knobR, knobR);
         p.setBrush(Qt::NoBrush);
-        p.setFont(uiFont(11));
-        p.setPen(QColor(255, 255, 255, int(170 * dim)));
-        p.drawText(QRectF(x - g.colW / 2, g.top - 22, g.colW, 16), Qt::AlignCenter,
-                   (db > 0 ? "+" : "") + QString::number(double(db), 'f', std::abs(db - std::round(db)) > 0.01f ? 1 : 0));
-        p.setPen(QColor(255, 255, 255, 150));
-        p.drawText(QRectF(x - g.colW / 2, g.top + g.h + 12, g.colW, 16), Qt::AlignCenter, QString::fromUtf8(kFreqLabels[k]));
+        if (nBands <= 10 || (k % 2 == 0) || k == eqDrag_) {
+            p.setFont(uiFont(nBands > 10 ? 9 : 11));
+            p.setPen(QColor(255, 255, 255, int(170 * dim)));
+            p.drawText(QRectF(x - g.colW, g.top - 22, g.colW * 2, 16), Qt::AlignCenter,
+                       (db > 0 ? "+" : "") + QString::number(double(db), 'f', std::abs(db - std::round(db)) > 0.01f ? 1 : 0));
+        }
+        if (nBands <= 10 || (k % 2 == 0)) {
+            p.setFont(uiFont(nBands > 10 ? 9 : 11));
+            p.setPen(QColor(255, 255, 255, 150));
+            p.drawText(QRectF(x - g.colW, g.top + g.h + 12, g.colW * 2, 16), Qt::AlignCenter,
+                       QString::fromUtf8(Equalizer::bandLabel(k, nBands)));
+        }
     }
 
     // v1.1: Nút Lưu Preset FEQ và Tải FEQ
@@ -1695,7 +1900,10 @@ void PlayerWidget::loadSettings(bool restoreQueue) {
     QSettings s("FMusic", "Player");
     if (!restoreQueue) {
         setAmbient_ = s.value("ui/ambient", true).toBool();
+        setShowCover_ = s.value("ui/showCover", true).toBool();
         setSpectrum_ = s.value("ui/spectrum", true).toBool();
+        setCoverZoom_ = s.value("ui/coverZoom", true).toBool();
+        setShowTranslit_ = s.value("ui/showTranslit", true).toBool();
         setLyricOffsetMs_ = s.value("ui/lyricOffsetMs", 0.0).toDouble();
         volume_ = std::clamp(s.value("audio/volume", 1.0).toDouble(), 0.0, 1.0);
         sampleRate_ = s.value("audio/sampleRate", 44100).toInt();
@@ -1728,7 +1936,10 @@ void PlayerWidget::loadSettings(bool restoreQueue) {
 void PlayerWidget::saveSettings() {
     QSettings s("FMusic", "Player");
     s.setValue("ui/ambient", setAmbient_);
+    s.setValue("ui/showCover", setShowCover_);
     s.setValue("ui/spectrum", setSpectrum_);
+    s.setValue("ui/coverZoom", setCoverZoom_);
+    s.setValue("ui/showTranslit", setShowTranslit_);
     s.setValue("ui/lyricOffsetMs", setLyricOffsetMs_);
     s.setValue("audio/volume", volume_);
     s.setValue("audio/sampleRate", sampleRate_);
@@ -1754,14 +1965,14 @@ void PlayerWidget::applyVolume() {
 
 QRectF PlayerWidget::settingsRow(int i) const {
     const QRectF in = panelInner();
-    return QRectF(in.left(), in.top() + 56.0 + i * 64.0, in.width(), 56.0);
+    return QRectF(in.left(), in.top() + 48.0 + i * 54.0, in.width(), 50.0);
 }
 
 void PlayerWidget::setSettingFromX(int row, double x) {
     const QRectF r = settingsRow(row);
     const double f = std::clamp((x - r.left()) / r.width(), 0.0, 1.0);
-    if (row == 2) { volume_ = f; applyVolume(); }
-    else if (row == 3) { setLyricOffsetMs_ = std::round((f * 4000.0 - 2000.0) / 50.0) * 50.0; }
+    if (row == 4) { volume_ = f; applyVolume(); }
+    else if (row == 5) { setLyricOffsetMs_ = std::round((f * 4000.0 - 2000.0) / 50.0) * 50.0; }
 }
 
 void PlayerWidget::drawSettings(QPainter& p) {
@@ -1810,20 +2021,28 @@ void PlayerWidget::drawSettings(QPainter& p) {
     };
 
     QRectF r = settingsRow(0);
-    label(r, QStringLiteral("Nền ambient động"), QStringLiteral("Ảnh bìa làm mờ phủ toàn cửa sổ (chuẩn iOS)"));
+    label(r, QStringLiteral("Nền ambient động"), QStringLiteral("Ảnh bìa làm mờ phủ toàn cửa sổ"));
     sw(QRectF(r.right() - 48, r.center().y() - 14, 48, 28), setAmbient_);
 
     r = settingsRow(1);
-    label(r, QStringLiteral("Sóng nhạc quanh ảnh bìa"), QStringLiteral("Hiệu ứng spectrum 96 dải theo nhịp"));
+    label(r, QStringLiteral("Hiển thị ảnh bìa bài hát"), QStringLiteral("Bật hoặc tắt riêng ảnh bìa ở màn hình chính"));
+    sw(QRectF(r.right() - 48, r.center().y() - 14, 48, 28), setShowCover_);
+
+    r = settingsRow(2);
+    label(r, QStringLiteral("Sóng âm"), QStringLiteral("Hiệu ứng spectrum 96 dải theo nhịp (độc lập ảnh bìa)"));
     sw(QRectF(r.right() - 48, r.center().y() - 14, 48, 28), setSpectrum_);
 
-    slider(settingsRow(2), QStringLiteral("Âm lượng"), QString("%1%").arg(int(std::round(volume_ * 100))), volume_);
-    slider(settingsRow(3), QStringLiteral("Lệch thời gian lời"),
+    r = settingsRow(3);
+    label(r, QStringLiteral("Zoom ảnh bìa khi phát/dừng"), QStringLiteral("Thu phóng mượt mà khi phát hoặc tạm dừng"));
+    sw(QRectF(r.right() - 48, r.center().y() - 14, 48, 28), setCoverZoom_);
+
+    slider(settingsRow(4), QStringLiteral("Âm lượng"), QString("%1%").arg(int(std::round(volume_ * 100))), volume_);
+    slider(settingsRow(5), QStringLiteral("Lệch thời gian lời"),
            QString("%1%2 ms").arg(setLyricOffsetMs_ > 0 ? "+" : "").arg(int(setLyricOffsetMs_)),
            (setLyricOffsetMs_ + 2000.0) / 4000.0);
 
     // v1.1: Tần số lấy mẫu (Sample Rate)
-    r = settingsRow(4);
+    r = settingsRow(6);
     label(r, QStringLiteral("Tần số lấy mẫu"), QStringLiteral("Tần số DAC xuất âm thanh (Hz)"));
     const int rates[3] = { 44100, 48000, 96000 };
     const QString rateLabels[3] = { QStringLiteral("44.1k"), QStringLiteral("48k"), QStringLiteral("96k") };
@@ -1841,20 +2060,268 @@ void PlayerWidget::drawSettings(QPainter& p) {
     }
 
     // Giới thiệu
-    r = settingsRow(5);
+    r = settingsRow(7);
     p.setPen(QPen(QColor(255, 255, 255, 30), 1));
-    p.drawLine(QPointF(r.left(), r.top() - 6), QPointF(r.right(), r.top() - 6));
+    p.drawLine(QPointF(r.left(), r.top() - 4), QPointF(r.right(), r.top() - 4));
     p.setPen(QColor(255, 255, 255, 235));
-    p.setFont(uiFont(15, true));
-    p.drawText(QRectF(r.left(), r.top() + 4, r.width(), 22), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("FMusic 1.2"));
+    p.setFont(uiFont(14, true));
+    p.drawText(QRectF(r.left(), r.top() + 2, r.width(), 20), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("FMusic 1.3"));
     p.setPen(QColor(255, 255, 255, 125));
-    p.setFont(uiFont(12));
+    p.setFont(uiFont(11));
     const QString media = media_.available() ? QStringLiteral("Điều khiển media Windows: bật (SMTC)")
                         : hotkeysOn_         ? QStringLiteral("Phím media: dùng phím toàn cục (chế độ dự phòng)")
                                              : QStringLiteral("Phím media: chưa đăng ký được");
-    p.drawText(QRectF(r.left(), r.top() + 28, r.width(), 18), Qt::AlignLeft | Qt::AlignVCenter, media);
-    p.drawText(QRectF(r.left(), r.top() + 46, r.width(), 18), Qt::AlignLeft | Qt::AlignVCenter,
-               QStringLiteral("Lõi C++ · FFmpeg · Hỗ trợ Streaming & Playlist .fpl & Preset .feq"));
+    p.drawText(QRectF(r.left(), r.top() + 22, r.width(), 16), Qt::AlignLeft | Qt::AlignVCenter, media);
+    p.drawText(QRectF(r.left(), r.top() + 38, r.width(), 16), Qt::AlignLeft | Qt::AlignVCenter,
+               QStringLiteral("Lõi C++ · FFmpeg · EQ 20 dải · Phiên âm lời · Extensions (.spotiflac-ext)"));
+}
+
+// ------------------------------- Extensions (.spotiflac-ext & GitHub) -------------------------------
+
+void PlayerWidget::initExtensions() {
+    const QString root = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/extensions");
+    QDir().mkpath(root);
+    extHost_.setStorageRoot(root.toUtf8().toStdString());
+    extHost_.setHttpCallback([](const ExtHttpRequest& req) -> ExtHttpResponse {
+        ExtHttpResponse out;
+        QNetworkAccessManager nam;
+        QNetworkRequest qreq{QUrl(fromUtf8(req.url))};
+        qreq.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+        qreq.setTransferTimeout(std::clamp(req.timeoutMs, 3000, 30000));
+        qreq.setRawHeader("User-Agent", "FMusic/1.3 (Windows)");
+        for (const auto& kv : req.headers) {
+            qreq.setRawHeader(QByteArray::fromStdString(kv.first), QByteArray::fromStdString(kv.second));
+        }
+
+        QNetworkReply* reply = nullptr;
+        const std::string m = req.method.empty() ? "GET" : req.method;
+        if (m == "POST") {
+            reply = nam.post(qreq, QByteArray::fromStdString(req.body));
+        } else if (m == "PUT") {
+            reply = nam.put(qreq, QByteArray::fromStdString(req.body));
+        } else {
+            reply = nam.get(qreq);
+        }
+
+        QEventLoop loop;
+        QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+        loop.exec();
+
+        out.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (reply->error() != QNetworkReply::NoError && out.status == 0) {
+            out.error = reply->errorString().toUtf8().toStdString();
+        }
+        const QByteArray data = reply->readAll();
+        out.rawBytes.assign(reinterpret_cast<const uint8_t*>(data.constData()),
+                            reinterpret_cast<const uint8_t*>(data.constData()) + data.size());
+        out.body.assign(data.constData(), size_t(data.size()));
+        for (const auto& pair : reply->rawHeaderPairs()) {
+            out.headers.emplace_back(pair.first.toStdString(), pair.second.toStdString());
+        }
+        reply->deleteLater();
+        return out;
+    });
+    refreshExtensions();
+}
+
+void PlayerWidget::refreshExtensions() {
+    extensions_ = extHost_.listExtensions();
+    update();
+}
+
+void PlayerWidget::importExtArchive() {
+    const QString path = QFileDialog::getOpenFileName(
+        this, QStringLiteral("Nhập Extension (.spotiflac-ext)"), QString(),
+        QStringLiteral("SpotiFLAC Extension (*.spotiflac-ext *.zip);;Tất cả (*)"));
+    if (path.isEmpty()) return;
+    auto r = extHost_.importArchiveFile(path.toUtf8().toStdString());
+    extStatus_ = r.ok ? QString("Đã cài %1 extension").arg(r.imported.size()) : fromUtf8(r.error);
+    refreshExtensions();
+}
+
+void PlayerWidget::importExtFromGitHub() {
+    if (extBusy_) return;
+    bool ok = false;
+    const QString repo = QInputDialog::getText(
+        this, QStringLiteral("Import Extension từ GitHub"),
+        QStringLiteral("Nhập GitHub repo (owner/repo, URL repo, registry.json hoặc .spotiflac-ext):"),
+        QLineEdit::Normal, QString(), &ok);
+    if (!ok || repo.trimmed().isEmpty()) return;
+
+    extBusy_ = true;
+    extStatus_ = QStringLiteral("Đang tải extension từ GitHub...");
+    update();
+    const std::string target = repo.trimmed().toUtf8().toStdString();
+    std::thread([this, target] {
+        ExtImportResult res = extHost_.importFromGitHub(target);
+        QMetaObject::invokeMethod(this, [this, res] {
+            extBusy_ = false;
+            extStatus_ = res.ok
+                ? QString("Đã import %1 extension từ GitHub").arg(res.imported.size())
+                : fromUtf8(res.error);
+            refreshExtensions();
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+void PlayerWidget::searchWithExtensions() {
+    if (extBusy_ || extSearchQuery_.trimmed().isEmpty()) return;
+    extBusy_ = true;
+    extStatus_ = QStringLiteral("Đang tìm: ") + extSearchQuery_;
+    update();
+    const std::string q = extSearchQuery_.toUtf8().toStdString();
+    std::thread([this, q] {
+        std::string err;
+        std::vector<ExtTrack> tracks = extHost_.searchAll(q, &err);
+        QMetaObject::invokeMethod(this, [this, tracks, err] {
+            extBusy_ = false;
+            extSearchResults_ = tracks;
+            extStatus_ = tracks.empty()
+                ? (err.empty() ? QStringLiteral("Không tìm thấy kết quả") : fromUtf8(err))
+                : QString("Tìm thấy %1 bài").arg(tracks.size());
+            update();
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+void PlayerWidget::playExtTrack(int idx) {
+    if (extBusy_ || idx < 0 || idx >= int(extSearchResults_.size())) return;
+    const ExtTrack tr = extSearchResults_[size_t(idx)];
+    extBusy_ = true;
+    extStatus_ = QStringLiteral("Đang lấy link phát: ") + fromUtf8(tr.title);
+    update();
+    std::thread([this, tr] {
+        ExtDownloadResult dl = extHost_.resolveDownload(tr.sourceExtId, tr);
+        QMetaObject::invokeMethod(this, [this, tr, dl] {
+            extBusy_ = false;
+            if (!dl.ok || dl.url.empty()) {
+                extStatus_ = dl.error.empty() ? QStringLiteral("Không lấy được link phát") : fromUtf8(dl.error);
+                update();
+                return;
+            }
+            Track item;
+            item.path = fromUtf8(dl.url);
+            item.title = fromUtf8(tr.title);
+            item.artist = fromUtf8(tr.artist);
+            item.duration = tr.durationSec;
+            item.probed = true;
+            playlist_.append(item);
+            loadIndex(playlist_.size() - 1, true);
+            extStatus_ = QStringLiteral("Đang phát: ") + item.title;
+            update();
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+void PlayerWidget::drawExtensions(QPainter& p) {
+    const QRectF in = panelInner();
+    p.setPen(QColor(255, 255, 255, 240));
+    p.setFont(uiFont(20, true));
+    p.drawText(QRectF(in.left(), in.top(), in.width(), 32), Qt::AlignLeft | Qt::AlignVCenter,
+               QStringLiteral("Tiện ích mở rộng"));
+
+    auto pill = [&](const QRectF& r, const QString& txt, bool accent = false) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(accent ? QColor(52, 199, 89, 220) : QColor(255, 255, 255, 40));
+        p.drawRoundedRect(r, 14, 14);
+        p.setPen(QColor(255, 255, 255, 240));
+        p.setFont(uiFont(12, true));
+        p.drawText(r, Qt::AlignCenter, txt);
+        p.setBrush(Qt::NoBrush);
+    };
+
+    const double halfW = (in.width() - 10.0) / 2.0;
+    extImportFileRect_ = QRectF(in.left(), in.top() + 40, halfW, 30);
+    extImportRepoRect_ = QRectF(in.left() + halfW + 10.0, in.top() + 40, halfW, 30);
+    pill(extImportFileRect_, QStringLiteral("📦 Chọn .spotiflac-ext"));
+    pill(extImportRepoRect_, QStringLiteral("🐙 Import GitHub Repo"), true);
+
+    extSearchBoxRect_ = QRectF(in.left(), in.top() + 78, in.width(), 32);
+    p.setPen(QPen(QColor(255, 255, 255, 45), 1));
+    p.setBrush(QColor(255, 255, 255, 24));
+    p.drawRoundedRect(extSearchBoxRect_, 12, 12);
+    p.setPen(QColor(255, 255, 255, extSearchQuery_.isEmpty() ? 130 : 235));
+    p.setFont(uiFont(13));
+    p.drawText(extSearchBoxRect_.adjusted(12, 0, -12, 0), Qt::AlignLeft | Qt::AlignVCenter,
+               extSearchQuery_.isEmpty() ? QStringLiteral("🔍 Nhấn để tìm bài hát qua extension...") : extSearchQuery_);
+
+    if (!extStatus_.isEmpty()) {
+        p.setPen(QColor(180, 235, 255, 210));
+        p.setFont(uiFont(11, true));
+        p.drawText(QRectF(in.left(), in.top() + 114, in.width(), 18), Qt::AlignLeft | Qt::AlignVCenter, extStatus_);
+    }
+
+    const double listY = in.top() + 136.0;
+    p.save();
+    p.setClipRect(QRectF(in.left(), listY, in.width(), in.bottom() - listY));
+    double curY = listY - extScroll_;
+
+    if (extensions_.empty()) {
+        p.setPen(QColor(255, 255, 255, 125));
+        p.setFont(uiFont(13));
+        p.drawText(QRectF(in.left(), listY + 16, in.width(), 90), Qt::AlignCenter | Qt::TextWordWrap,
+                   QStringLiteral("Chưa có extension nào\nHỗ trợ gói .spotiflac-ext (manifest.json + index.js + icon.png) hoặc GitHub repo"));
+    }
+
+    for (size_t i = 0; i < extensions_.size(); ++i) {
+        const auto& e = extensions_[i];
+        const QRectF row(in.left(), curY, in.width(), 50.0);
+        if (row.bottom() >= listY && row.top() <= in.bottom()) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(255, 255, 255, 22));
+            p.drawRoundedRect(row, 10, 10);
+            p.setPen(QColor(255, 255, 255, 235));
+            p.setFont(uiFont(14, true));
+            p.drawText(QRectF(row.left() + 12, row.top() + 6, row.width() - 106, 20), Qt::AlignLeft | Qt::AlignVCenter,
+                       fromUtf8(e.displayName) + QString(" v%1").arg(fromUtf8(e.version)));
+            p.setPen(QColor(255, 255, 255, 130));
+            p.setFont(uiFont(11));
+            p.drawText(QRectF(row.left() + 12, row.top() + 26, row.width() - 106, 18), Qt::AlignLeft | Qt::AlignVCenter,
+                       fromUtf8(e.description.empty() ? e.author : e.description));
+
+            const QRectF swR(row.right() - 86, row.center().y() - 13, 44, 26);
+            p.setPen(Qt::NoPen);
+            p.setBrush(e.enabled ? QColor(52, 199, 89) : QColor(255, 255, 255, 65));
+            p.drawRoundedRect(swR, 13, 13);
+            p.setBrush(Qt::white);
+            p.drawEllipse(QPointF(e.enabled ? swR.right() - 13 : swR.left() + 13, swR.center().y()), 10, 10);
+
+            const QRectF delR(row.right() - 34, row.center().y() - 13, 28, 26);
+            p.setBrush(QColor(255, 80, 80, 80));
+            p.drawRoundedRect(delR, 8, 8);
+            p.setPen(Qt::white);
+            p.setFont(uiFont(12, true));
+            p.drawText(delR, Qt::AlignCenter, QStringLiteral("✕"));
+        }
+        curY += 56.0;
+    }
+
+    if (!extSearchResults_.empty()) {
+        p.setPen(QColor(255, 255, 255, 200));
+        p.setFont(uiFont(13, true));
+        p.drawText(QRectF(in.left(), curY + 4, in.width(), 22), Qt::AlignLeft | Qt::AlignVCenter,
+                   QStringLiteral("Kết quả tìm kiếm (nhấn để phát)"));
+        curY += 32.0;
+        for (size_t i = 0; i < extSearchResults_.size(); ++i) {
+            const auto& t = extSearchResults_[i];
+            const QRectF row(in.left(), curY, in.width(), 52.0);
+            if (row.bottom() >= listY && row.top() <= in.bottom()) {
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor(255, 255, 255, 28));
+                p.drawRoundedRect(row, 10, 10);
+                p.setPen(QColor(255, 255, 255, 240));
+                p.setFont(uiFont(14, true));
+                p.drawText(QRectF(row.left() + 12, row.top() + 6, row.width() - 24, 20),
+                           Qt::AlignLeft | Qt::AlignVCenter, fromUtf8(t.title));
+                p.setPen(QColor(255, 255, 255, 135));
+                p.setFont(uiFont(12));
+                p.drawText(QRectF(row.left() + 12, row.top() + 27, row.width() - 24, 18),
+                           Qt::AlignLeft | Qt::AlignVCenter, fromUtf8(t.artist));
+            }
+            curY += 56.0;
+        }
+    }
+    p.restore();
 }
 
 // ------------------------------- Media Windows (SMTC / phím media) -------------------------------

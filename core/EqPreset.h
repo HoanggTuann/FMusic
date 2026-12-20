@@ -8,7 +8,8 @@ struct FEQPreset {
     int version = 1;
     std::string name;
     bool enabled = true;
-    std::vector<float> gains;   // 10 băng tần, đơn vị dB (-12 … +12)
+    int bandCount = 0;          // 0 = tự suy ra từ gains.size() (10 hoặc 20)
+    std::vector<float> gains;   // 10 hoặc 20 băng tần, đơn vị dB (-12 … +12)
 
     // Đọc preset từ tệp JSON (trả về false nếu thất bại)
     static bool load(const std::string& path, FEQPreset& out);

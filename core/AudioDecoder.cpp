@@ -1,5 +1,6 @@
 #include "AudioDecoder.h"
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 
 extern "C" {
@@ -41,6 +42,28 @@ static void readMeta(AVFormatContext* fmt, int idx, const std::string& path, Tra
     if (!e && st) e = av_dict_get(st->metadata, "lyrics", nullptr, AV_DICT_IGNORE_SUFFIX);
     if (e && e->value) info.lyrics = e->value;
     if (fmt->duration > 0) info.duration = double(fmt->duration) / AV_TIME_BASE;
+    if (st && st->codecpar) {
+        if (st->codecpar->sample_rate > 0) info.sampleRate = st->codecpar->sample_rate;
+        if (st->codecpar->ch_layout.nb_channels > 0) info.channels = st->codecpar->ch_layout.nb_channels;
+        int bits = st->codecpar->bits_per_raw_sample > 0 ? st->codecpar->bits_per_raw_sample
+                                                         : st->codecpar->bits_per_coded_sample;
+        const AVCodecDescriptor* desc = avcodec_descriptor_get(st->codecpar->codec_id);
+        const bool isLossless = desc && (desc->props & AV_CODEC_PROP_LOSSLESS);
+        if (bits <= 0 && isLossless) {
+            int bps = av_get_bytes_per_sample(static_cast<AVSampleFormat>(st->codecpar->format)) * 8;
+            if (bps > 0 && bps <= 32) bits = bps;
+        }
+        info.bitsPerSample = (isLossless && bits > 0) ? bits : 0;
+
+        const char* rawName = avcodec_get_name(st->codecpar->codec_id);
+        std::string cname = rawName ? rawName : "";
+        if (cname.rfind("pcm_", 0) == 0) cname = "PCM";
+        else if (cname.rfind("wma", 0) == 0) cname = "WMA";
+        else {
+            for (char& ch : cname) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+        }
+        info.codecName = std::move(cname);
+    }
 }
 
 bool AudioDecoder::probe(const std::string& path, TrackInfo& out) {

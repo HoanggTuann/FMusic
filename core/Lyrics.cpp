@@ -1,4 +1,5 @@
 #include "Lyrics.h"
+#include "Transliterator.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -86,12 +87,37 @@ bool Lyrics::parse(const std::string& textIn) {
         synced_ = true;
         for (auto& l : timed) l.time = std::max(0.0, l.time - offsetMs / 1000.0);
         std::stable_sort(timed.begin(), timed.end(), [](const LyricLine& a, const LyricLine& b) { return a.time < b.time; });
-        lines_ = std::move(timed);
+        // Ghép các cặp LRC song ngữ cùng mốc thời gian (dòng gốc không Latinh + dòng phiên âm/dịch ngay sau)
+        for (size_t idx = 0; idx < timed.size(); ++idx) {
+            if (idx + 1 < timed.size() &&
+                std::fabs(timed[idx + 1].time - timed[idx].time) <= 0.05 &&
+                Transliterator::hasNonLatinScript(timed[idx].text) &&
+                !timed[idx + 1].text.empty() &&
+                !Transliterator::hasNonLatinScript(timed[idx + 1].text)) {
+                LyricLine merged = std::move(timed[idx]);
+                merged.translit = std::move(timed[idx + 1].text);
+                lines_.push_back(std::move(merged));
+                ++idx;
+            } else {
+                lines_.push_back(std::move(timed[idx]));
+            }
+        }
     } else {
         while (!plain.empty() && plain.back().empty()) plain.pop_back();
         size_t start = 0;
         while (start < plain.size() && plain[start].empty()) ++start;
-        for (size_t k = start; k < plain.size(); ++k) lines_.push_back({-1.0, plain[k]});
+        for (size_t k = start; k < plain.size(); ++k) lines_.push_back({-1.0, plain[k], {}});
+    }
+
+    // Tự động biên dịch phiên âm cho mọi dòng không phải chữ Latinh còn thiếu
+    std::vector<std::string> texts;
+    texts.reserve(lines_.size());
+    for (const auto& l : lines_) texts.push_back(l.text);
+    const auto rom = Transliterator::transliterateLines(texts);
+    for (size_t idx = 0; idx < lines_.size() && idx < rom.size(); ++idx) {
+        if (lines_[idx].translit.empty() && !rom[idx].empty()) {
+            lines_[idx].translit = rom[idx];
+        }
     }
     return !lines_.empty();
 }

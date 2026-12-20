@@ -38,37 +38,56 @@ jobs:
           chmod +x ./scripts/build-ffmpeg-ios.sh
           ./scripts/build-ffmpeg-ios.sh
 
+      - name: Download BASS SDK (iOS)
+        run: |
+          mkdir -p ios/Frameworks/bass_headers ios/bass_tmp
+          curl -fsSL --retry 3 "https://www.un4seen.com/files/bass24-ios.zip" -o ios/bass_tmp/bass24-ios.zip
+          unzip -oq ios/bass_tmp/bass24-ios.zip -d ios/bass_tmp
+          cp -f ios/bass_tmp/bass.h ios/Frameworks/bass_headers/bass.h
+          rm -rf ios/Frameworks/bass.xcframework
+          cp -R ios/bass_tmp/bass.xcframework ios/Frameworks/bass.xcframework
+          rm -rf ios/bass_tmp
+
       - name: Tạo FMusic.xcodeproj (XcodeGen)
         run: |
           cd ios
           xcodegen generate
 
-      - name: Build iOS App (không ký)
+      - name: Build iOS App (FFmpeg & BASS, không ký)
         run: |
           cd ios
-          xcodebuild build \
-            -project FMusic.xcodeproj \
-            -scheme FMusic \
-            -destination 'generic/platform=iOS' \
-            -sdk iphoneos \
-            -configuration Release \
-            -derivedDataPath build \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO
+          for scheme in FMusic FMusic-BASS; do
+            xcodebuild build \
+              -project FMusic.xcodeproj \
+              -scheme "$scheme" \
+              -destination 'generic/platform=iOS' \
+              -sdk iphoneos \
+              -configuration Release \
+              -derivedDataPath build \
+              CODE_SIGN_IDENTITY="" \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGNING_ALLOWED=NO
+          done
 
       # IPA chưa ký: dùng Sideloadly / AltStore / TrollStore để ký và cài lên máy
       - name: Đóng gói IPA
         run: |
           cd ios/build/Build/Products/Release-iphoneos
+          rm -rf Payload
           mkdir -p Payload
           cp -R FMusic.app Payload/
           zip -qr FMusic-unsigned.ipa Payload
+          rm -rf Payload
+          mkdir -p Payload
+          cp -R FMusic-BASS.app Payload/
+          zip -qr FMusic-BASS-unsigned.ipa Payload
           ls -la
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
           name: FMusic-iOS-unsigned-ipa
-          path: ios/build/Build/Products/Release-iphoneos/FMusic-unsigned.ipa
+          path: |
+            ios/build/Build/Products/Release-iphoneos/FMusic-unsigned.ipa
+            ios/build/Build/Products/Release-iphoneos/FMusic-BASS-unsigned.ipa
           if-no-files-found: error

@@ -16,6 +16,7 @@
 #include <QTimer>
 #include <QVector>
 #include <QWidget>
+#include "ExtensionHost.h"
 #include "Lyrics.h"
 #include "MediaSession.h"
 #include "Player.h"
@@ -97,8 +98,8 @@ protected:
 private:
     struct Track { QString path, title, artist; double duration = 0.0; bool probed = false; };
     struct EqGeom { double left, top, h, colW; };
-    // TASK 3: Nav order — 0=NowPlaying, 1=Lyrics, 2=Queue, 3=EQ, 4=Settings
-    enum class Panel { None, Lyrics, Queue, Eq, Settings };
+    // TASK 3: Nav order — 0=NowPlaying, 1=Lyrics, 2=Queue, 3=EQ, 4=Extensions, 5=Settings
+    enum class Panel { None, Lyrics, Queue, Eq, Extensions, Settings };
 
     // --- phát nhạc / danh sách ---
     void loadIndex(int i, bool autoplay);
@@ -168,6 +169,14 @@ private:
     void drawLyrics(QPainter& p);
     void drawQueue(QPainter& p);
     void drawEq(QPainter& p);
+    void drawExtensions(QPainter& p);
+
+    void initExtensions();
+    void refreshExtensions();
+    void importExtArchive();
+    void importExtFromGitHub();
+    void searchWithExtensions();
+    void playExtTrack(int idx);
 
     Player player_;
     MediaSession media_;
@@ -194,7 +203,7 @@ private:
     // TASK 4: đường dẫn playlist gần nhất
     QString lastPlaylistPath_;
 
-    QString title_, artist_;
+    QString title_, artist_, formatBadge_;
 
     // hình ảnh
     QPixmap cover_, bg_, bgPrev_, shadowPix_;
@@ -225,7 +234,7 @@ private:
     double mainX_ = 0.0, mainW_ = 0.0, titleY_ = 0.0;
 
     // cài đặt
-    bool setAmbient_ = true, setSpectrum_ = true;
+    bool setAmbient_ = true, setShowCover_ = true, setSpectrum_ = true, setCoverZoom_ = true, setShowTranslit_ = true;
     double setLyricOffsetMs_ = 0.0, volume_ = 1.0;
     int setDrag_ = -1;
 
@@ -233,9 +242,12 @@ private:
     int sampleRate_ = 44100;
 
     QRectF artRect_, progRect_, prevRect_, playRect_, nextRect_, openRect_, shufRect_, repRect_, panelRect_;
-    QRectF navRects_[5];
+    QRectF navRects_[6];
+    QRectF lyricTranslitRect_;
 
-    // TASK 5: EQ preset user-defined
+    // TASK 5: EQ preset user-defined & 10/20 bands
+    int eqBandCount_ = Equalizer::kBands;
+    QRectF eqModeRects_[2];
     QVector<QString> userPresetNames_;
     QVector<QString> userPresetPaths_;
     QRectF eqSaveRect_;
@@ -243,4 +255,13 @@ private:
 
     // TASK 6: vị trí các nút sample rate
     QRectF srRects_[3];     // 44100 | 48000 | 96000
+
+    // Extensions (.spotiflac-ext / GitHub)
+    ExtensionHost extHost_;
+    std::vector<ExtensionInfo> extensions_;
+    std::vector<ExtTrack> extSearchResults_;
+    QString extSearchQuery_, extStatus_;
+    bool extBusy_ = false;
+    double extScroll_ = 0.0;
+    QRectF extImportFileRect_, extImportRepoRect_, extSearchBoxRect_;
 };

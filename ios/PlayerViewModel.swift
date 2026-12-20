@@ -50,6 +50,7 @@ struct LyricLine: Identifiable {
     let id: Int
     let time: Double      // -1 nếu lời không có mốc thời gian
     let text: String
+    let translit: String
 }
 
 enum RepeatMode: Int { case off = 0, all = 1, one = 2 }
@@ -66,6 +67,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     @Published var isPlaying = false
     @Published var position: Double = 0
     @Published var duration: Double = 0
+    @Published var audioFormatBadge = ""
 
     // danh sách phát
     @Published var tracks: [TrackItem] = []
@@ -80,11 +82,18 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
     // equalizer
     @Published var eqEnabled = false
+    @Published var eqBandCount = 10
     @Published var eqGains = [Float](repeating: 0, count: 10)
     @Published var eqPreset = 0          // -1 = tuỳ chỉnh
 
     // TASK 3: User preset management
     @Published var userPresets: [(name: String, gains: [Float])] = []
+
+    // Extensions (.spotiflac-ext / GitHub)
+    @Published var extensions: [MPCExtensionInfo] = []
+    @Published var extSearchResults: [MPCExtTrack] = []
+    @Published var extBusy = false
+    @Published var extStatus = ""
 
     // TASK 2: Dynamic sample rate
     @Published var sampleRate: Int = 44100
@@ -115,6 +124,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         loadEq()
         // TASK 3: load user presets on startup
         loadUserPresets()
+        initExtensions()
         configureAudio()
         configureRemoteCommands()
         startBackgroundMonitoring()
@@ -365,11 +375,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
         currentIndex = index
         hasHandledEnd = false
         let url = tracks[index].url
-        _ = url.startAccessingSecurityScopedResource()     // giữ quyền truy cập suốt thời gian phát
-        scopedURL = url
+        let isFile = url.isFileURL
+        if isFile { _ = url.startAccessingSecurityScopedResource() }
+        scopedURL = isFile ? url : nil
 
         do {
-            try core.loadPath(url.path)
+            try core.loadPath(isFile ? url.path : url.absoluteString)
         } catch {
             title = "Không thể mở tệp"
             artist = error.localizedDescription
@@ -380,6 +391,14 @@ final class PlayerViewModel: NSObject, ObservableObject {
         artist = info.artist
         duration = info.duration
         position = 0
+        var fmtParts: [String] = []
+        if !info.codecName.isEmpty { fmtParts.append(info.codecName) }
+        if info.bitsPerSample > 0 { fmtParts.append("\(info.bitsPerSample)-bit") }
+        if info.sampleRate > 0 {
+            let khz = Double(info.sampleRate) / 1000.0
+            fmtParts.append(abs(khz - khz.rounded()) < 0.05 ? "\(Int(khz.rounded())) kHz" : String(format: "%.1f kHz", khz))
+        }
+        audioFormatBadge = fmtParts.joined(separator: " · ")
         tracks[index].title = info.title
         tracks[index].artist = info.artist
         tracks[index].duration = info.duration
@@ -407,7 +426,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if text.isEmpty { text = embedded }                          // không có .lrc -> dùng lời nhúng trong tag
         let parsed = MusicPlayerCore.parseLyrics(text)               // parser C++ dùng chung với Windows
         lyricsSynced = parsed.synced
-        lyrics = parsed.lines.enumerated().map { LyricLine(id: $0.offset, time: $0.element.time, text: $0.element.text) }
+        lyrics = parsed.lines.enumerated().map {
+            LyricLine(id: $0.offset, time: $0.element.time, text: $0.element.text, translit: $0.element.translit)
+        }
         currentLyric = -1
     }
 
@@ -435,18 +456,36 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if !eqEnabled { setEqEnabled(true) } else { saveEq() }
     }
 
+    func setEqBandCount(_ count: Int) {
+        let c = count == 20 ? 20 : 10
+        guard c != eqBandCount else { return }
+        core.eqBandCount = c
+        eqBandCount = c
+        eqGains = (0..<c).map { core.eqGain(forBand: $0) }
+        saveEq()
+    }
+
+    func eqBandLabel(_ band: Int) -> String {
+        MusicPlayerCore.eqBandLabel(band, count: eqBandCount)
+    }
+
     func applyPreset(_ index: Int) {
         core.applyEqPreset(index)
-        eqGains = (0..<10).map { core.eqGain(forBand: $0) }
+        eqGains = (0..<eqBandCount).map { core.eqGain(forBand: $0) }
         eqPreset = index
         setEqEnabled(true)
     }
 
     private func loadEq() {
         let d = UserDefaults.standard
-        if let g = d.array(forKey: "eq.gains") as? [Double], g.count == 10 {
+        let bc = d.integer(forKey: "eq.bandCount") == 20 ? 20 : 10
+        eqBandCount = bc
+        core.eqBandCount = bc
+        if let g = d.array(forKey: "eq.gains") as? [Double], g.count == bc {
             eqGains = g.map { Float($0) }
             for (i, v) in eqGains.enumerated() { core.setEqGain(v, forBand: i) }
+        } else {
+            eqGains = [Float](repeating: 0, count: bc)
         }
         eqEnabled = d.bool(forKey: "eq.enabled")
         core.eqEnabled = eqEnabled
@@ -455,6 +494,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
     private func saveEq() {
         let d = UserDefaults.standard
+        d.set(eqBandCount, forKey: "eq.bandCount")
         d.set(eqGains.map { Double($0) }, forKey: "eq.gains")
         d.set(eqEnabled, forKey: "eq.enabled")
         d.set(eqPreset, forKey: "eq.preset")
@@ -468,6 +508,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             "version": 1,
             "name": name,
             "enabled": eqEnabled,
+            "bandCount": eqBandCount,
             "gains": eqGains.map { Double($0) }
         ]
         if let data = try? JSONSerialization.data(withJSONObject: preset, options: .prettyPrinted),
@@ -483,6 +524,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         let preset: [String: Any] = [
             "version": 1,
             "name": name,
+            "bandCount": eqBandCount,
             "gains": eqGains.map { Double($0) }
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: preset, options: .prettyPrinted) else { return nil }
@@ -497,12 +539,17 @@ final class PlayerViewModel: NSObject, ObservableObject {
         defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let gains = json["gains"] as? [Double], gains.count == 10 else { return }
+              let gains = json["gains"] as? [Double], (gains.count == 10 || gains.count == 20) else { return }
         let name = (json["name"] as? String) ?? url.deletingPathExtension().lastPathComponent
         if let dir = eqPresetsDir() {
             let dest = dir.appendingPathComponent("\(name).feq")
             try? data.write(to: dest)
             loadUserPresets()
+        }
+        let c = gains.count >= 20 ? 20 : 10
+        if c != eqBandCount {
+            core.eqBandCount = c
+            eqBandCount = c
         }
         eqGains = gains.map { Float($0) }
         for (i, g) in eqGains.enumerated() { core.setEqGain(g, forBand: i) }
@@ -526,7 +573,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         userPresets = files.filter { $0.pathExtension == "feq" }.compactMap { url in
             guard let data = try? Data(contentsOf: url),
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let gains = json["gains"] as? [Double], gains.count == 10,
+                  let gains = json["gains"] as? [Double], (gains.count == 10 || gains.count == 20),
                   let name = json["name"] as? String else { return nil }
             return (name: name, gains: gains.map { Float($0) })
         }.sorted { $0.name < $1.name }
@@ -534,10 +581,107 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
     /// Áp dụng user preset theo tên.
     func applyUserPreset(_ preset: (name: String, gains: [Float])) {
+        let c = preset.gains.count >= 20 ? 20 : 10
+        if c != eqBandCount {
+            core.eqBandCount = c
+            eqBandCount = c
+        }
         eqGains = preset.gains
         for (i, g) in eqGains.enumerated() { core.setEqGain(g, forBand: i) }
         eqPreset = -1
         setEqEnabled(true)
+    }
+
+    // MARK: Extensions (.spotiflac-ext / GitHub)
+    private func initExtensions() {
+        if let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+            let dir = docs.appendingPathComponent("Extensions")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            MusicPlayerCore.extConfigureRoot(dir.path)
+        }
+        refreshExtensions()
+    }
+
+    func refreshExtensions() {
+        extensions = MusicPlayerCore.extList()
+    }
+
+    func toggleExtensionEnabled(_ extId: String, enabled: Bool) {
+        _ = MusicPlayerCore.extSetEnabled(extId, enabled: enabled)
+        refreshExtensions()
+    }
+
+    func removeExtension(_ extId: String) {
+        _ = MusicPlayerCore.extRemove(extId)
+        refreshExtensions()
+    }
+
+    func importExtensionFile(url: URL) {
+        extBusy = true
+        extStatus = "Đang cài đặt extension..."
+        DispatchQueue.global(qos: .userInitiated).async {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("ext_\(UUID().uuidString).spotiflac-ext")
+            try? FileManager.default.copyItem(at: url, to: tmp)
+            let res = MusicPlayerCore.extImportFile(tmp.path)
+            try? FileManager.default.removeItem(at: tmp)
+            DispatchQueue.main.async {
+                self.extBusy = false
+                self.extStatus = res.ok ? "Đã cài \(res.imported.count) extension" : res.error
+                self.refreshExtensions()
+            }
+        }
+    }
+
+    func importExtensionGitHub(_ repoOrUrl: String) {
+        let clean = repoOrUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        extBusy = true
+        extStatus = "Đang tải từ GitHub..."
+        DispatchQueue.global(qos: .userInitiated).async {
+            let res = MusicPlayerCore.extImportGitHub(clean)
+            DispatchQueue.main.async {
+                self.extBusy = false
+                self.extStatus = res.ok ? "Đã import \(res.imported.count) extension" : res.error
+                self.refreshExtensions()
+            }
+        }
+    }
+
+    func searchExtensions(_ query: String) {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        extBusy = true
+        extStatus = "Đang tìm \"\(q)\"..."
+        DispatchQueue.global(qos: .userInitiated).async {
+            var err: NSString? = nil
+            let tracks = MusicPlayerCore.extSearchAll(q, error: &err)
+            DispatchQueue.main.async {
+                self.extBusy = false
+                self.extSearchResults = tracks
+                self.extStatus = tracks.isEmpty ? ((err as String?) ?? "Không tìm thấy kết quả") : "Tìm thấy \(tracks.count) bài"
+            }
+        }
+    }
+
+    func playExtensionTrack(_ tr: MPCExtTrack) {
+        extBusy = true
+        extStatus = "Đang lấy link phát: \(tr.title)"
+        DispatchQueue.global(qos: .userInitiated).async {
+            let dl = MusicPlayerCore.extResolveDownload(tr.sourceExtId, track: tr)
+            DispatchQueue.main.async {
+                self.extBusy = false
+                guard dl.ok, let streamUrl = URL(string: dl.url) else {
+                    self.extStatus = dl.error.isEmpty ? "Không lấy được link phát" : dl.error
+                    return
+                }
+                let item = TrackItem(url: streamUrl, title: tr.title, artist: tr.artist, duration: Double(tr.durationSec))
+                self.tracks.append(item)
+                self.loadTrack(self.tracks.count - 1, autoplay: true)
+                self.extStatus = "Đang phát: \(tr.title)"
+            }
+        }
     }
 
     /// Xoá user preset theo tên.

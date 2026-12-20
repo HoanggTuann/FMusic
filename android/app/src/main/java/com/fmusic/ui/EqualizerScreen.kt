@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,6 +64,7 @@ private val EQ_FREQ_LABELS = listOf("31", "62", "125", "250", "500", "1k", "2k",
 fun EqualizerScreen(vm: PlayerViewModel) {
     val eqEnabled by vm.eqEnabled.collectAsState()
     val eqPreset by vm.eqPreset.collectAsState()
+    val eqBandCount by vm.eqBandCount.collectAsState()
     val eqGains by vm.eqGains.collectAsState()
     val userPresets by vm.userPresets.collectAsState()
     val presets = vm.eqPresetNames
@@ -164,23 +166,75 @@ fun EqualizerScreen(vm: PlayerViewModel) {
             }
         }
 
-        // 10 thanh truot doc EQ chuan iOS
+        // Chọn 10 dải / 20 dải chi tiết
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(270.dp)
-                .alpha(if (eqEnabled) 1f else 0.45f),
-            horizontalArrangement = Arrangement.SpaceBetween
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.12f))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            for (band in 0 until 10) {
-                val gain = if (band < eqGains.size) eqGains[band] else 0f
-                EQBandSlider(
-                    gain = gain,
-                    label = EQ_FREQ_LABELS[band],
-                    onChange = { vm.setEqGain(band, it) },
-                    onReset = { vm.setEqGain(band, 0f) },
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
+            listOf(10 to "10 dải chuẩn", 20 to "20 dải chi tiết").forEach { (count, title) ->
+                val active = eqBandCount == count
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(if (active) Color.White else Color.Transparent)
+                        .clickable { vm.setEqBandCount(count) }
+                        .padding(vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = title,
+                        color = if (active) Color.Black else Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        // Thanh trượt dọc EQ (10 hoặc 20 dải)
+        if (eqBandCount <= 10) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(270.dp)
+                    .alpha(if (eqEnabled) 1f else 0.45f),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                for (band in 0 until eqBandCount) {
+                    val gain = if (band < eqGains.size) eqGains[band] else 0f
+                    EQBandSlider(
+                        gain = gain,
+                        label = vm.eqBandLabel(band),
+                        onChange = { vm.setEqGain(band, it) },
+                        onReset = { vm.setEqGain(band, 0f) },
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(270.dp)
+                    .horizontalScroll(rememberScrollState())
+                    .alpha(if (eqEnabled) 1f else 0.45f),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                for (band in 0 until eqBandCount) {
+                    val gain = if (band < eqGains.size) eqGains[band] else 0f
+                    EQBandSlider(
+                        gain = gain,
+                        label = vm.eqBandLabel(band),
+                        onChange = { vm.setEqGain(band, it) },
+                        onReset = { vm.setEqGain(band, 0f) },
+                        modifier = Modifier.width(38.dp).fillMaxHeight()
+                    )
+                }
             }
         }
 

@@ -101,15 +101,26 @@ jobs:
           echo "FFmpeg arm64-v8a installed successfully:"
           ls -la android/app/libs/arm64-v8a/
 
-      - name: Build Android APK
+      - name: Download BASS SDK (Android arm64-v8a)
+        run: |
+          mkdir -p android/bass_tmp android/app/libs/arm64-v8a android/app/libs/include
+          curl -fsSL --retry 3 "https://www.un4seen.com/files/bass24-android.zip" -o android/bass_tmp/bass24-android.zip
+          unzip -oq android/bass_tmp/bass24-android.zip -d android/bass_tmp
+          cp -f android/bass_tmp/c/bass.h android/app/libs/include/bass.h
+          cp -f android/bass_tmp/libs/arm64-v8a/libbass.so android/app/libs/arm64-v8a/libbass.so
+          rm -rf android/bass_tmp
+
+      - name: Build Android APK (FFmpeg & BASS)
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease --stacktrace
+          ./gradlew assembleFfmpegRelease assembleBassRelease --stacktrace
 
-      - name: Upload Android APK
+      - name: Upload Android APKs
         uses: actions/upload-artifact@v4
         with:
           name: FMusic-Android-Release-APK
-          path: android/app/build/outputs/apk/release/*.apk
+          path: |
+            android/app/build/outputs/apk/ffmpeg/release/*.apk
+            android/app/build/outputs/apk/bass/release/*.apk
           if-no-files-found: error

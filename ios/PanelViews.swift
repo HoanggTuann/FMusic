@@ -1,51 +1,77 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: - Lời bài hát
+// MARK: - Lời bài hát (đậm nét hơn + dòng phiên âm nhỏ hơn khi là chữ không phải Latin)
 struct LyricsView: View {
     @ObservedObject var vm: PlayerViewModel
+    @AppStorage("showTranslit") private var showTranslit = true
 
     var body: some View {
         if vm.lyrics.isEmpty {
             VStack(spacing: 8) {
-                Text("Không có lời bài hát").font(.title3.weight(.semibold))
+                Text("Không có lời bài hát").font(.title3.weight(.bold))
                 Text("Chọn kèm tệp .lrc cùng tên với tệp nhạc (vd: bai-hat.mp3 + bai-hat.lrc), hoặc dùng tệp có lời nhúng trong tag.")
                     .font(.footnote).multilineTextAlignment(.center).opacity(0.6)
             }
             .padding(32)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ScrollViewReader { proxy in
-                ScrollView(showsIndicators: false) {
-                    LazyVStack(alignment: .leading, spacing: 22) {
-                        ForEach(vm.lyrics) { line in
-                            Text(line.text.isEmpty ? "♪" : line.text)
-                                .font(.system(size: 28, weight: .bold))
+            ZStack(alignment: .topTrailing) {
+                ScrollViewReader { proxy in
+                    ScrollView(showsIndicators: false) {
+                        LazyVStack(alignment: .leading, spacing: 20) {
+                            ForEach(vm.lyrics) { line in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(line.text.isEmpty ? "♪" : line.text)
+                                        .font(.system(size: 27, weight: .heavy))
+                                    if showTranslit && !line.translit.isEmpty {
+                                        Text(line.translit)
+                                            .font(.system(size: 15, weight: .bold))
+                                            .opacity(0.82)
+                                    }
+                                }
                                 .opacity(opacity(for: line.id))
-                                .blur(radius: vm.lyricsSynced ? CGFloat(min(3, abs(line.id - vm.currentLyric))) : 0)
+                                .blur(radius: vm.lyricsSynced ? CGFloat(min(2, abs(line.id - vm.currentLyric))) : 0)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
                                 .id(line.id)
-                                .onTapGesture { if vm.lyricsSynced && line.time >= 0 { vm.seek(max(0, line.time - UserDefaults.standard.double(forKey: "lyricOffsetMs") / 1000)) } }
+                                .onTapGesture {
+                                    if vm.lyricsSynced && line.time >= 0 {
+                                        vm.seek(max(0, line.time - UserDefaults.standard.double(forKey: "lyricOffsetMs") / 1000))
+                                    }
+                                }
+                            }
                         }
+                        .padding(.horizontal, 24)
+                        .padding(.top, 56)
+                        .padding(.bottom, 120)
                     }
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 120)
+                    .onChange(of: vm.currentLyric) { idx in
+                        guard vm.lyricsSynced, idx >= 0 else { return }
+                        withAnimation(.easeInOut(duration: 0.42)) { proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.35)) }
+                    }
+                    .onAppear {
+                        if vm.lyricsSynced, vm.currentLyric >= 0 { proxy.scrollTo(vm.currentLyric, anchor: UnitPoint(x: 0.5, y: 0.35)) }
+                    }
                 }
-                .onChange(of: vm.currentLyric) { idx in
-                    guard vm.lyricsSynced, idx >= 0 else { return }
-                    withAnimation(.easeInOut(duration: 0.5)) { proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.35)) }
+
+                Button { showTranslit.toggle() } label: {
+                    Text("文A")
+                        .font(.system(size: 13, weight: .bold))
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(showTranslit ? Color.white : Color.white.opacity(0.22), in: Capsule())
+                        .foregroundStyle(showTranslit ? Color.black : Color.white)
                 }
-                .onAppear {
-                    if vm.lyricsSynced, vm.currentLyric >= 0 { proxy.scrollTo(vm.currentLyric, anchor: UnitPoint(x: 0.5, y: 0.35)) }
-                }
+                .buttonStyle(.plain)
+                .padding(.top, 10)
+                .padding(.trailing, 20)
             }
         }
     }
 
     private func opacity(for id: Int) -> Double {
-        guard vm.lyricsSynced else { return 0.9 }
-        return id == vm.currentLyric ? 1.0 : 0.35
+        guard vm.lyricsSynced else { return 0.92 }
+        return id == vm.currentLyric ? 1.0 : 0.38
     }
 }
 
@@ -119,17 +145,23 @@ struct EQView: View {
     @State private var showShareSheet = false
     @State private var showFileImporter = false
 
-    private let freqs = ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"]
     private let presets = MusicPlayerCore.eqPresetNames()
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 14) {
             HStack {
                 Text("Equalizer").font(.title3.bold())
                 Spacer()
                 Toggle("", isOn: Binding(get: { vm.eqEnabled }, set: { vm.setEqEnabled($0) }))
                     .labelsHidden().tint(.green)
             }
+
+            // Chọn chế độ 10 dải / 20 dải chi tiết
+            Picker("Số dải tần", selection: Binding(get: { vm.eqBandCount }, set: { vm.setEqBandCount($0) })) {
+                Text("10 dải chuẩn").tag(10)
+                Text("20 dải chi tiết").tag(20)
+            }
+            .pickerStyle(.segmented)
 
             // Presets mặc định
             ScrollView(.horizontal, showsIndicators: false) {
@@ -153,7 +185,7 @@ struct EQView: View {
                         ForEach(vm.userPresets.indices, id: \.self) { i in
                             let p = vm.userPresets[i]
                             Button {
-                                for (band, g) in p.gains.enumerated() { vm.setEqGain(band, g) }
+                                vm.applyUserPreset(p)
                             } label: {
                                 HStack(spacing: 4) {
                                     Image(systemName: "bookmark.fill").font(.system(size: 10))
@@ -168,16 +200,33 @@ struct EQView: View {
                 }
             }
 
-            // 10 thanh trượt
-            HStack(spacing: 0) {
-                ForEach(0..<10, id: \.self) { b in
-                    EQBandSlider(gain: vm.eqGains[b], label: freqs[b],
-                                 onChange: { vm.setEqGain(b, $0) },
-                                 onReset: { vm.setEqGain(b, 0) })
+            // 10 hoặc 20 thanh trượt
+            if vm.eqBandCount <= 10 {
+                HStack(spacing: 0) {
+                    ForEach(0..<vm.eqBandCount, id: \.self) { b in
+                        EQBandSlider(gain: b < vm.eqGains.count ? vm.eqGains[b] : 0,
+                                     label: vm.eqBandLabel(b),
+                                     onChange: { vm.setEqGain(b, $0) },
+                                     onReset: { vm.setEqGain(b, 0) })
+                    }
                 }
+                .frame(maxHeight: 270)
+                .opacity(vm.eqEnabled ? 1 : 0.45)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(0..<vm.eqBandCount, id: \.self) { b in
+                            EQBandSlider(gain: b < vm.eqGains.count ? vm.eqGains[b] : 0,
+                                         label: vm.eqBandLabel(b),
+                                         onChange: { vm.setEqGain(b, $0) },
+                                         onReset: { vm.setEqGain(b, 0) })
+                                .frame(width: 38)
+                        }
+                    }
+                }
+                .frame(maxHeight: 270)
+                .opacity(vm.eqEnabled ? 1 : 0.45)
             }
-            .frame(maxHeight: 280)
-            .opacity(vm.eqEnabled ? 1 : 0.45)
 
             // Nút Lưu Preset, Nhập .FEQ và Xuất .FEQ
             HStack(spacing: 10) {

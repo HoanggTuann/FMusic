@@ -9,10 +9,12 @@ bool FEQPreset::save(const std::string& path, const FEQPreset& in) {
     FILE* f = std::fopen(path.c_str(), "w");
     if (!f) return false;
 
+    int bc = in.bandCount > 0 ? in.bandCount : (in.gains.size() >= 20 ? 20 : 10);
     std::fprintf(f, "{\n");
     std::fprintf(f, "  \"version\": %d,\n", in.version);
     std::fprintf(f, "  \"name\": \"%s\",\n", in.name.c_str());
     std::fprintf(f, "  \"enabled\": %s,\n", in.enabled ? "true" : "false");
+    std::fprintf(f, "  \"bandCount\": %d,\n", bc);
     std::fprintf(f, "  \"gains\": [");
     for (size_t i = 0; i < in.gains.size(); ++i) {
         std::fprintf(f, "%.4f", in.gains[i]);
@@ -22,6 +24,9 @@ bool FEQPreset::save(const std::string& path, const FEQPreset& in) {
     std::fprintf(f, "}\n");
 
     std::fclose(f);
+    if (out.bandCount != 10 && out.bandCount != 20) {
+        out.bandCount = (out.gains.size() >= 20) ? 20 : 10;
+    }
     return true;
 }
 
@@ -79,6 +84,15 @@ bool FEQPreset::load(const std::string& path, FEQPreset& out) {
         else if (en == "false") out.enabled = false;
     }
 
+    // bandCount (tùy chọn, tương thích .feq cũ)
+    out.bandCount = 0;
+    {
+        std::string bc = findValue("bandCount");
+        if (!bc.empty()) {
+            try { out.bandCount = std::stoi(bc); } catch (...) {}
+        }
+    }
+
     // gains: trích xuất mảng [...]
     out.gains.clear();
     {
@@ -109,5 +123,8 @@ bool FEQPreset::load(const std::string& path, FEQPreset& out) {
         }
     }
 
+    if (out.bandCount != 10 && out.bandCount != 20) {
+        out.bandCount = (out.gains.size() >= 20) ? 20 : 10;
+    }
     return true;
 }

@@ -8,9 +8,11 @@ struct AVFormatContext; struct AVCodecContext; struct SwrContext; struct AVPacke
 struct TrackInfo {
     std::string title, artist, album;
     std::string lyrics;         // lời nhúng trong tag (ID3 USLT / Vorbis LYRICS / ©lyr), có thể rỗng
+    std::string codecName;      // tên codec (FLAC, ALAC, MP3, AAC...)
     double duration = 0.0;      // giây
     int sampleRate = 0;         // của file gốc
     int channels = 0;
+    int bitsPerSample = 0;      // độ sâu bit (16, 24... hoặc 0 nếu không xác định)
     int coverCodecId = 0;       // AVCodecID của ảnh bìa (mjpeg/png/...), 0 nếu không có
 };
 
@@ -55,6 +57,14 @@ private:
     AVFrame*         frame_ = nullptr;
     int  streamIdx_ = -1;
     bool flushed_   = false;
+#ifdef FMUSIC_USE_BASS
+    uint32_t bassStream_ = 0;
+    int  bassSrcRate_ = 0;
+    int  bassSrcChans_ = 2;
+    double bassResampPhase_ = 0.0;
+    std::vector<float> bassPrevFrame_;
+    std::vector<float> bassRawBuf_;
+#endif
     TrackInfo info_;
     std::vector<uint8_t> cover_;
 };
