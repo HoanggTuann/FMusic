@@ -24,9 +24,6 @@ bool FEQPreset::save(const std::string& path, const FEQPreset& in) {
     std::fprintf(f, "}\n");
 
     std::fclose(f);
-    if (out.bandCount != 10 && out.bandCount != 20) {
-        out.bandCount = (out.gains.size() >= 20) ? 20 : 10;
-    }
     return true;
 }
 

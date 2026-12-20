@@ -102,11 +102,12 @@ static ExtHttpResponse AppleHttpCallback(const ExtHttpRequest &req) {
     if ([respMeta isKindOfClass:[NSHTTPURLResponse class]]) {
         NSHTTPURLResponse *httpResp = (NSHTTPURLResponse *)respMeta;
         out.status = (int)httpResp.statusCode;
+        ExtHttpResponse *outPtr = &out;
         [httpResp.allHeaderFields enumerateKeysAndObjectsUsingBlock:^(id key, id obj, BOOL *stop) {
             NSString *ks = [key description];
             NSString *vs = [obj description];
             if (ks && vs) {
-                out.headers.emplace_back(ks.UTF8String ?: "", vs.UTF8String ?: "");
+                outPtr->headers.emplace_back(ks.UTF8String ?: "", vs.UTF8String ?: "");
             }
         }];
     }
