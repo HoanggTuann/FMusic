@@ -46,6 +46,8 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.fmusic.app
@@ -89,7 +91,7 @@ targets:
           - "CoverArt.cpp"
     dependencies:
       - framework: Frameworks/bass.xcframework
-        embed: false
+        embed: true
       - sdk: libz.tbd
       - sdk: AudioToolbox.framework
       - sdk: Accelerate.framework
@@ -110,6 +112,8 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.fmusic.app.bass

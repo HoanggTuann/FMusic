@@ -42,6 +42,7 @@
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <objbase.h>
+#include <winhttp.h>
 
 namespace {
 // GUID_CONSOLE_DISPLAY_STATE: {6fe69556-704a-47a0-8f24-c28d936fda47}
@@ -863,6 +864,18 @@ void PlayerWidget::handlePanelPress(const QPointF& pt, Qt::MouseButton b) {
         if (b == Qt::LeftButton) {
             if (queueClearRect().contains(pt)) { clearPlaylist(); break; }
             if (queueAddRect().contains(pt))   { openDialog(true); break; }
+            if (queueSearchRect().contains(pt)) {
+                bool ok = false;
+                const QString q = QInputDialog::getText(
+                    this, QStringLiteral("Tìm bài hát trong danh sách"),
+                    QStringLiteral("Nhập tên bài hát hoặc nghệ sĩ (để trống để hiện tất cả):"),
+                    QLineEdit::Normal, queueFilter_, &ok);
+                if (ok) {
+                    queueFilter_ = q.trimmed();
+                    queueScroll_ = 0.0;
+                }
+                break;
+            }
             const int r = rowAt(pt);
             if (r >= 0) loadIndex(r, true);
         } else if (b == Qt::RightButton) {
@@ -1142,21 +1155,46 @@ void PlayerWidget::dropEvent(QDropEvent* e) {
 QRectF PlayerWidget::panelInner() const { return panelRect_.adjusted(20, 18, -20, -18); }
 double PlayerWidget::listTop() const { return panelInner().top() + 58.0; }
 
+QVector<int> PlayerWidget::filteredQueueIndices() const {
+    QVector<int> out;
+    out.reserve(playlist_.size());
+    if (queueFilter_.isEmpty()) {
+        for (int i = 0; i < playlist_.size(); ++i) out.append(i);
+        return out;
+    }
+    const QString needle = queueFilter_;
+    for (int i = 0; i < playlist_.size(); ++i) {
+        const Track& t = playlist_[i];
+        if (t.title.contains(needle, Qt::CaseInsensitive) ||
+            t.artist.contains(needle, Qt::CaseInsensitive) ||
+            t.path.contains(needle, Qt::CaseInsensitive)) {
+            out.append(i);
+        }
+    }
+    return out;
+}
+
 int PlayerWidget::rowAt(const QPointF& pt) const {
     const QRectF in = panelInner();
     if (pt.x() < in.left() - 6 || pt.x() > in.right() + 6 || pt.y() < listTop() || pt.y() > in.bottom()) return -1;
+    const QVector<int> vis = filteredQueueIndices();
     const int r = int((pt.y() - listTop() + queueScroll_) / kRowH);
-    return (r >= 0 && r < playlist_.size()) ? r : -1;
+    return (r >= 0 && r < vis.size()) ? vis[r] : -1;
 }
 
 QRectF PlayerWidget::queueAddRect() const {
     const QRectF in = panelInner();
-    return QRectF(in.right() - 74, in.top() + 8, 74, 30);
+    return QRectF(in.right() - 68, in.top() + 8, 68, 30);
 }
 
 QRectF PlayerWidget::queueClearRect() const {
     const QRectF in = panelInner();
-    return QRectF(in.right() - 162, in.top() + 8, 80, 30);
+    return QRectF(in.right() - 148, in.top() + 8, 74, 30);
+}
+
+QRectF PlayerWidget::queueSearchRect() const {
+    const QRectF in = panelInner();
+    return QRectF(in.right() - 216, in.top() + 8, 62, 30);
 }
 
 QRectF PlayerWidget::presetRect(int i) const {
@@ -1715,41 +1753,48 @@ void PlayerWidget::drawLyrics(QPainter& p) {
 // ---- Danh sách phát ----
 void PlayerWidget::drawQueue(QPainter& p) {
     const QRectF in = panelInner();
+    const QVector<int> vis = filteredQueueIndices();
     p.setPen(QColor(255, 255, 255, 240));
     p.setFont(uiFont(20, true));
-    p.drawText(QRectF(in.left(), in.top(), in.width() * 0.5, 30), Qt::AlignLeft | Qt::AlignVCenter,
+    p.drawText(QRectF(in.left(), in.top(), in.width() * 0.42, 30), Qt::AlignLeft | Qt::AlignVCenter,
                QStringLiteral("Danh sách phát"));
     p.setPen(QColor(255, 255, 255, 120));
     p.setFont(uiFont(12));
-    p.drawText(QRectF(in.left(), in.top() + 30, in.width() * 0.5, 20), Qt::AlignLeft | Qt::AlignVCenter,
-               QString("%1 bài").arg(playlist_.size()));
+    const QString countTxt = queueFilter_.isEmpty()
+        ? QString("%1 bài").arg(playlist_.size())
+        : QString("%1/%2 bài · \"%3\"").arg(vis.size()).arg(playlist_.size()).arg(queueFilter_);
+    p.drawText(QRectF(in.left(), in.top() + 30, in.width() * 0.45, 20), Qt::AlignLeft | Qt::AlignVCenter, countTxt);
 
-    auto pill = [&](const QRectF& r, const QString& text) {
+    auto pill = [&](const QRectF& r, const QString& text, bool active = false) {
         p.setPen(Qt::NoPen);
-        p.setBrush(QColor(255, 255, 255, 45));
+        p.setBrush(active ? QColor(255, 255, 255, 225) : QColor(255, 255, 255, 45));
         p.drawRoundedRect(r, 14, 14);
         p.setBrush(Qt::NoBrush);
-        p.setPen(QColor(255, 255, 255, 230));
-        p.setFont(uiFont(13, true));
+        p.setPen(active ? QColor(18, 18, 24) : QColor(255, 255, 255, 230));
+        p.setFont(uiFont(12, true));
         p.drawText(r, Qt::AlignCenter, text);
     };
+    pill(queueSearchRect(), QStringLiteral("Tìm"), !queueFilter_.isEmpty());
     pill(queueClearRect(), QStringLiteral("Xoá hết"));
     pill(queueAddRect(), QStringLiteral("Thêm"));
 
     const double top = listTop();
-    if (playlist_.isEmpty()) {
+    if (playlist_.isEmpty() || vis.isEmpty()) {
         p.setPen(QColor(255, 255, 255, 130));
         p.setFont(uiFont(14));
         p.drawText(QRectF(in.left(), top, in.width(), 120), Qt::AlignCenter | Qt::TextWordWrap,
-                   QStringLiteral("Chưa có bài hát\nNhấn “Thêm” hoặc kéo thả tệp nhạc vào cửa sổ"));
+                   playlist_.isEmpty()
+                       ? QStringLiteral("Chưa có bài hát\nNhấn “Thêm” hoặc kéo thả tệp nhạc vào cửa sổ")
+                       : QStringLiteral("Không tìm thấy bài hát khớp từ khoá\nNhấn “Tìm” và để trống để hiện lại tất cả"));
         return;
     }
 
     p.save();
     p.setClipRect(QRectF(in.left() - 8, top, in.width() + 16, in.bottom() - top), Qt::IntersectClip);
     const QFontMetrics fmTitle(uiFont(15, true)), fmArtist(uiFont(13));
-    for (int i = 0; i < playlist_.size(); ++i) {
-        const QRectF r(in.left(), top + i * kRowH - queueScroll_, in.width(), kRowH - 4);
+    for (int row = 0; row < vis.size(); ++row) {
+        const int i = vis[row];
+        const QRectF r(in.left(), top + row * kRowH - queueScroll_, in.width(), kRowH - 4);
         if (r.bottom() < top || r.top() > in.bottom()) continue;
         const Track& t = playlist_[i];
         if (i == index_ || i == hoverRow_) {
@@ -2084,24 +2129,94 @@ void PlayerWidget::initExtensions() {
     extHost_.setStorageRoot(root.toUtf8().toStdString());
     extHost_.setHttpCallback([](const ExtHttpRequest& req) -> ExtHttpResponse {
         ExtHttpResponse out;
+#ifdef Q_OS_WIN
+        const QUrl qurl(fromUtf8(req.url));
+        const std::wstring host = qurl.host().toStdWString();
+        const bool isHttps = qurl.scheme().compare(QStringLiteral("https"), Qt::CaseInsensitive) == 0;
+        const INTERNET_PORT port = static_cast<INTERNET_PORT>(qurl.port(isHttps ? INTERNET_DEFAULT_HTTPS_PORT : INTERNET_DEFAULT_HTTP_PORT));
+        QString pathAndQuery = qurl.path(QUrl::FullyEncoded);
+        if (pathAndQuery.isEmpty()) pathAndQuery = QStringLiteral("/");
+        if (qurl.hasQuery()) pathAndQuery += QLatin1Char('?') + qurl.query(QUrl::FullyEncoded);
+        const std::wstring wPath = pathAndQuery.toStdWString();
+        const std::wstring wMethod = QString::fromStdString(req.method.empty() ? "GET" : req.method).toStdWString();
+
+        HINTERNET hSession = WinHttpOpen(L"FMusic/1.3 (Windows)", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        if (!hSession) { out.error = "WinHttpOpen failed"; return out; }
+        const int timeout = std::clamp(req.timeoutMs, 3000, 30000);
+        WinHttpSetTimeouts(hSession, timeout, timeout, timeout, timeout);
+
+        HINTERNET hConnect = WinHttpConnect(hSession, host.c_str(), port, 0);
+        if (!hConnect) {
+            WinHttpCloseHandle(hSession);
+            out.error = "WinHttpConnect failed";
+            return out;
+        }
+        HINTERNET hRequest = WinHttpOpenRequest(hConnect, wMethod.c_str(), wPath.c_str(),
+                                                nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                                isHttps ? WINHTTP_FLAG_SECURE : 0);
+        if (!hRequest) {
+            WinHttpCloseHandle(hConnect);
+            WinHttpCloseHandle(hSession);
+            out.error = "WinHttpOpenRequest failed";
+            return out;
+        }
+        DWORD redirPolicy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+        WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &redirPolicy, sizeof(redirPolicy));
+
+        std::wstring hdrBlock;
+        for (const auto& kv : req.headers) {
+            hdrBlock += QString::fromStdString(kv.first + ": " + kv.second + "\r\n").toStdWString();
+        }
+        const void* bodyPtr = req.body.empty() ? WINHTTP_NO_REQUEST_DATA : static_cast<const void*>(req.body.data());
+        const DWORD bodyLen = static_cast<DWORD>(req.body.size());
+        BOOL sent = WinHttpSendRequest(
+            hRequest,
+            hdrBlock.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : hdrBlock.c_str(),
+            hdrBlock.empty() ? 0 : static_cast<DWORD>(hdrBlock.size()),
+            const_cast<LPVOID>(bodyPtr), bodyLen, bodyLen, 0
+        );
+        if (!sent || !WinHttpReceiveResponse(hRequest, nullptr)) {
+            out.error = "WinHTTP request failed (" + std::to_string(GetLastError()) + ")";
+            WinHttpCloseHandle(hRequest);
+            WinHttpCloseHandle(hConnect);
+            WinHttpCloseHandle(hSession);
+            return out;
+        }
+        DWORD statusCode = 0, statusSize = sizeof(statusCode);
+        WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                            WINHTTP_HEADER_NAME_BY_INDEX, &statusCode, &statusSize, WINHTTP_NO_HEADER_INDEX);
+        out.status = static_cast<int>(statusCode);
+
+        DWORD avail = 0;
+        while (WinHttpQueryDataAvailable(hRequest, &avail) && avail > 0) {
+            std::vector<char> chunk(avail);
+            DWORD read = 0;
+            if (WinHttpReadData(hRequest, chunk.data(), avail, &read) && read > 0) {
+                const auto* u = reinterpret_cast<const uint8_t*>(chunk.data());
+                out.rawBytes.insert(out.rawBytes.end(), u, u + read);
+                out.body.append(chunk.data(), read);
+            } else break;
+        }
+        WinHttpCloseHandle(hRequest);
+        WinHttpCloseHandle(hConnect);
+        WinHttpCloseHandle(hSession);
+        return out;
+#else
         QNetworkAccessManager nam;
         QNetworkRequest qreq{QUrl(fromUtf8(req.url))};
         qreq.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
         qreq.setTransferTimeout(std::clamp(req.timeoutMs, 3000, 30000));
-        qreq.setRawHeader("User-Agent", "FMusic/1.3 (Windows)");
+        qreq.setRawHeader("User-Agent", "FMusic/1.3");
         for (const auto& kv : req.headers) {
             qreq.setRawHeader(QByteArray::fromStdString(kv.first), QByteArray::fromStdString(kv.second));
         }
 
         QNetworkReply* reply = nullptr;
         const std::string m = req.method.empty() ? "GET" : req.method;
-        if (m == "POST") {
-            reply = nam.post(qreq, QByteArray::fromStdString(req.body));
-        } else if (m == "PUT") {
-            reply = nam.put(qreq, QByteArray::fromStdString(req.body));
-        } else {
-            reply = nam.get(qreq);
-        }
+        if (m == "POST") reply = nam.post(qreq, QByteArray::fromStdString(req.body));
+        else if (m == "PUT") reply = nam.put(qreq, QByteArray::fromStdString(req.body));
+        else reply = nam.get(qreq);
 
         QEventLoop loop;
         QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
@@ -2120,6 +2235,7 @@ void PlayerWidget::initExtensions() {
         }
         reply->deleteLater();
         return out;
+#endif
     });
     refreshExtensions();
 }

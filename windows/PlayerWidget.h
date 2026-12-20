@@ -134,6 +134,8 @@ private:
     int    rowAt(const QPointF& pt) const;
     QRectF queueAddRect() const;
     QRectF queueClearRect() const;
+    QRectF queueSearchRect() const;
+    QVector<int> filteredQueueIndices() const;
     QRectF presetRect(int i) const;
     QRectF eqToggleRect() const;
     EqGeom eqGeom() const;
@@ -229,6 +231,7 @@ private:
     double lyricScroll_ = 0.0, lyricManual_ = 0.0, lyricTotalH_ = 0.0;
     bool lyricSnap_ = true;
     double queueScroll_ = 0.0;
+    QString queueFilter_;
 
     // layout
     double mainX_ = 0.0, mainW_ = 0.0, titleY_ = 0.0;

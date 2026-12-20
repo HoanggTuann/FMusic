@@ -59,7 +59,7 @@ struct GlassTabBar: View {
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: t.symbol).font(.system(size: 20, weight: .semibold))
-                        Text(t.title).font(.system(size: 10, weight: .semibold))
+                        Text(t.title).font(.system(size: 10, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
