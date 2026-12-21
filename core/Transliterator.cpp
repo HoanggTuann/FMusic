@@ -169,7 +169,37 @@ const std::vector<std::pair<std::string, const char*>>& jpCompounds() {
         {"真実","shinjitsu"},{"幻想","gensou"},{"運命","unmei"},{"瞬間","shunkan"},
         {"感情","kanjou"},{"理由","riyuu"},{"意味","imi"},{"答え","kotae"},
         {"名前","namae"},{"場所","basho"},{"世界","sekai"},{"物語","monogatari"},
-        {"宝石","houseki"},{"時計","tokei"},{"鏡","kagami"},{"写真","shashin"}
+        {"宝石","houseki"},{"時計","tokei"},{"鏡","kagami"},{"写真","shashin"},
+        {"夜明け","yoake"},{"夕暮れ","yuugure"},{"黄昏","tasogare"},{"真夜中","mayonaka"},
+        {"青春","seishun"},{"少年","shounen"},{"少女","shoujo"},{"大人","otona"},
+        {"子供","kodomo"},{"友達","tomodachi"},{"仲間","nakama"},{"家族","kazoku"},
+        {"恋人","koibito"},{"天使","tenshi"},{"悪魔","akuma"},{"神様","kamisama"},
+        {"人間","ningen"},{"自分","jibun"},{"あなた","anata"},{"僕ら","bokura"},
+        {"君ら","kimira"},{"私たち","watashitachi"},{"みんな","minna"},{"誰か","dareka"},
+        {"何か","nanika"},{"どこか","dokoka"},{"いつか","itsuka"},{"すべて","subete"},
+        {"最初","saisho"},{"最後","saigo"},{"始まり","hajimari"},{"終わり","owari"},
+        {"途中","tochuu"},{"宇宙","uchuu"},{"地球","chikyuu"},{"世界中","sekaijuu"},
+        {"電車","densha"},{"列車","ressha"},{"飛行機","hikouki"},{"季節","kisetsu"},
+        {"青空","aozora"},{"流れ星","nagareboshi"},{"太陽","taiyou"},{"夕日","yuuhi"},
+        {"朝日","asahi"},{"木漏れ日","komorebi"},{"蜃気楼","shinkirou"},{"残像","zanzou"},
+        {"限界","genkai"},{"境界","kyoukai"},{"無限","mugen"},{"刹那","setsuna"},
+        {"覚悟","kakugo"},{"決意","ketsui"},{"勇気","yuuki"},{"不安","fuan"},
+        {"恐怖","kyoufu"},{"幸せ","shiawase"},{"温もり","nukumori"},{"悲しみ","kanashimi"},
+        {"寂しさ","sabishisa"},{"優しさ","yasashisa"},{"強さ","tsuyosa"},{"弱さ","yowasa"},
+        {"煌","kirame"},{"瞬","matata"},{"揺","yu"},{"震","furu"},
+        {"燃","mo"},{"溶","to"},{"凍","koo"},{"咲","sa"},
+        {"散","chi"},{"枯","ka"},{"溢","afu"},{"満","mi"},
+        {"響","hibi"},{"奏","kana"},{"紡","tsumu"},{"描","ega"},
+        {"刻","kiza"},{"映","utsu"},{"隠","kaku"},{"逃","ni"},
+        {"追","o"},{"渡","wata"},{"越","ko"},{"超","ko"},
+        {"進","susu"},{"戻","modo"},{"還","kae"},{"去","sa"},
+        {"崩","kuzu"},{"落","o"},{"降","fu"},{"昇","nobo"},
+        {"流","naga"},{"沈","shizu"},{"浮","u"},{"開","hira"},
+        {"閉","to"},{"逢","a"},{"別","waka"},{"迎","muka"},
+        {"送","oku"},{"唇","kuchibiru"},{"頬","hoo"},{"腕","ude"},
+        {"肩","kata"},{"血","chi"},{"肌","hada"},{"街","machi"},
+        {"町","machi"},{"駅","eki"},{"橋","hashi"},{"窓","mado"},
+        {"部屋","heya"},{"壁","kabe"},{"花びら","hanabira"},{"翼","tsubasa"}
     };
     return v;
 }
@@ -226,7 +256,21 @@ const std::unordered_map<uint32_t, const char*>& pinyinMap() {
         {0x67D4,"rou"},{0x751C,"tian"},{0x82E6,"ku"},{0x9189,"zui"},{0x9192,"xing"},
         {0x7761,"shui"},{0x6DF1,"shen"},{0x51B2,"chong"},{0x52A8,"dong"},{0x9759,"jing"},
         {0x6162,"man"},{0x5FEB,"kuai"},{0x95EA,"shan"},{0x4EAE,"liang"},{0x6E05,"qing"},
-        {0x695A,"chu"},{0x8F7B,"qing"},{0x629A,"fu"},{0x543B,"wen"},{0x62E5,"yong"}
+        {0x695A,"chu"},{0x8F7B,"qing"},{0x629A,"fu"},{0x543B,"wen"},{0x62E5,"yong"},
+        {0x5531,"chang"},{0x8DF3,"tiao"},{0x821E,"wu"},{0x8BD7,"shi"},{0x8BCD,"ci"},
+        {0x66F2,"qu"},{0x8C03,"diao"},{0x54CD,"xiang"},{0x5F26,"xian"},{0x94C3,"ling"},
+        {0x949F,"zhong"},{0x9F13,"gu"},{0x706F,"deng"},{0x70DB,"zhu"},{0x70DF,"yan"},
+        {0x96FE,"wu"},{0x9732,"lu"},{0x971C,"shuang"},{0x96F7,"lei"},{0x7535,"dian"},
+        {0x5F69,"cai"},{0x8679,"hong"},{0x9752,"qing"},{0x7EFF,"lv"},{0x9EC4,"huang"},
+        {0x7070,"hui"},{0x6697,"an"},{0x5E7D,"you"},{0x5BC2,"ji"},{0x5BDE,"mo"},
+        {0x6101,"chou"},{0x6068,"hen"},{0x6012,"nu"},{0x60CA,"jing"},{0x6015,"pa"},
+        {0x604B,"lian"},{0x75F4,"chi"},{0x72C2,"kuang"},{0x9189,"zui"},{0x8FF7,"mi"},
+        {0x7834,"po"},{0x788E,"sui"},{0x88C2,"lie"},{0x65AD,"duan"},{0x7EDD,"jue"},
+        {0x7EED,"xu"},{0x7F20,"chan"},{0x7ED5,"rao"},{0x98D8,"piao"},{0x843D,"luo"},
+        {0x964D,"jiang"},{0x5347,"sheng"},{0x8D77,"qi"},{0x4F0F,"fu"},{0x5012,"dao"},
+        {0x7AD9,"zhan"},{0x5750,"zuo"},{0x8EBA,"tang"},{0x9760,"kao"},{0x4F9D,"yi"},
+        {0x604B,"lian"},{0x76FC,"pan"},{0x671B,"wang"},{0x7B49,"deng"},{0x5019,"hou"},
+        {0x5B88,"shou"},{0x62A4,"hu"},{0x6551,"jiu"},{0x5E2E,"bang"},{0x52A9,"zhu"}
     };
     return m;
 }

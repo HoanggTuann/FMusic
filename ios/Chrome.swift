@@ -21,9 +21,11 @@ extension View {
 }
 
 // MARK: - Các mục của thanh dưới
-// v1.3: Đang phát -> Lời -> Danh sách -> EQ -> Tiện ích -> Cài đặt
+// v1.3.1: Dock rút gọn 4 ô (Đang phát, Danh sách, Tìm kiếm, Cài đặt); EQ & Lời truy cập từ Đang phát
 enum AppTab: Int, CaseIterable {
-    case nowPlaying, lyrics, queue, eq, extensions, settings
+    case nowPlaying, lyrics, queue, eq, search, settings
+
+    static let dockTabs: [AppTab] = [.nowPlaying, .queue, .search, .settings]
 
     var title: String {
         switch self {
@@ -31,7 +33,7 @@ enum AppTab: Int, CaseIterable {
         case .lyrics:     return "Lời"
         case .queue:      return "Danh sách"
         case .eq:         return "EQ"
-        case .extensions: return "Tiện ích"
+        case .search:     return "Tìm kiếm"
         case .settings:   return "Cài đặt"
         }
     }
@@ -41,7 +43,7 @@ enum AppTab: Int, CaseIterable {
         case .lyrics:     return "quote.bubble"
         case .queue:      return "list.bullet"
         case .eq:         return "slider.horizontal.3"
-        case .extensions: return "puzzlepiece.extension"
+        case .search:     return "magnifyingglass"
         case .settings:   return "gearshape"
         }
     }
@@ -53,7 +55,7 @@ struct GlassTabBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(AppTab.allCases, id: \.self) { t in
+            ForEach(AppTab.dockTabs, id: \.self) { t in
                 Button {
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { tab = t }
                 } label: {
@@ -145,7 +147,7 @@ struct ContentView: View {
                 case .lyrics:     LyricsView(vm: vm)
                 case .queue:      QueueView(vm: vm) { importAppend = true; showImporter = true }
                 case .eq:         EQView(vm: vm)
-                case .extensions: ExtensionsView(vm: vm)
+                case .search:     ExtensionsView(vm: vm)
                 case .settings:   SettingsView(vm: vm)
                 }
             }
@@ -280,6 +282,13 @@ struct SettingsView: View {
     @AppStorage("coverZoom") private var coverZoom = true
     @AppStorage("showTranslit") private var showTranslit = true
     @AppStorage("lyricOffsetMs") private var lyricOffset = 0.0
+    @State private var showExtImporter = false
+    @State private var showGitHubAlert = false
+    @State private var repoInput = ""
+
+    private var extTypes: [UTType] {
+        [UTType(filenameExtension: "spotiflac-ext") ?? .zip, UTType(filenameExtension: "sflx") ?? .zip, .zip, .data]
+    }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -298,16 +307,58 @@ struct SettingsView: View {
                     Toggle("Phiên âm lời bài hát", isOn: $showTranslit)
                 }
 
-                // v1.1: Tùy chỉnh tần số lấy mẫu (Sample Rate)
+                // Thư mục Tiện ích đặt trong Cài đặt với nút "+" bo tròn ở trên cùng
                 card {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Tần số lấy mẫu (DAC output)").font(.subheadline.weight(.semibold))
-                        Picker("Tần số lấy mẫu", selection: Binding(get: { vm.sampleRate }, set: { vm.setSampleRate($0) })) {
-                            Text("44,100 Hz").tag(44100)
-                            Text("48,000 Hz").tag(48000)
-                            Text("96,000 Hz").tag(96000)
+                    HStack {
+                        Text("Tiện ích").font(.system(size: 16, weight: .bold))
+                        Spacer()
+                        Menu {
+                            Button("Chọn tệp .spotiflac-ext / .sflx") { showExtImporter = true }
+                            Button("Import từ GitHub Repo") { showGitHubAlert = true }
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 30, height: 30)
+                                .background(Color.green, in: Circle())
                         }
-                        .pickerStyle(.segmented)
+                    }
+
+                    if !vm.extStatus.isEmpty {
+                        Text(vm.extStatus)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color(red: 0.70, green: 0.92, blue: 1.0))
+                    }
+
+                    if vm.extensions.isEmpty {
+                        Text("Chưa có tiện ích nào. Nhấn \"+\" để thêm từ tệp hoặc GitHub Repo.")
+                            .font(.footnote).opacity(0.6)
+                    } else {
+                        ForEach(vm.extensions, id: \.extId) { ext in
+                            Divider().opacity(0.25)
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("\(ext.displayName) v\(ext.version)")
+                                        .font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                                    Text(ext.descText.isEmpty ? ext.extId : ext.descText)
+                                        .font(.caption2).opacity(0.6).lineLimit(1)
+                                }
+                                Spacer()
+                                Toggle("", isOn: Binding(
+                                    get: { ext.enabled },
+                                    set: { vm.toggleExtensionEnabled(ext.extId, enabled: $0) }
+                                ))
+                                .labelsHidden().tint(.green)
+                                Button { vm.removeExtension(ext.extId) } label: {
+                                    Image(systemName: "trash")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(.red.opacity(0.9))
+                                        .padding(7)
+                                        .background(Color.white.opacity(0.12), in: Circle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
                     }
                 }
 
@@ -328,14 +379,30 @@ struct SettingsView: View {
                 }
 
                 card {
-                    Text("FMusic 1.3").font(.system(size: 16, weight: .semibold))
-                    Text("Giải mã bằng FFmpeg. Hỗ trợ EQ 20 dải chi tiết, phiên âm lời không phải chữ Latin, danh sách phát .fpl, preset .feq và Extension (.spotiflac-ext / GitHub).")
-                        .font(.footnote).opacity(0.6)
+                    Text("Phiên bản: 1.3.1").font(.system(size: 16, weight: .bold))
+                    Text("Trình giải mã: \(vm.backendName)").font(.system(size: 14, weight: .semibold)).opacity(0.88)
+                    Text("GitHub: https://github.com/HoanggTuann/FMusic\nMã nguồn mở đa nền tảng (Windows · Android · iOS)")
+                        .font(.footnote).opacity(0.65)
+                    Text("Cập nhật v1.3.1: Sửa lỗi tiện ích, đồng bộ phát/tạm dừng trên thông báo, bo góc ảnh bìa, chuyển tần số lấy mẫu sang EQ và rút gọn dock 4 mục.")
+                        .font(.footnote).opacity(0.72)
                 }
             }
             .tint(.green)
             .padding(.horizontal, 20)
             .padding(.bottom, 24)
+        }
+        .fileImporter(isPresented: $showExtImporter, allowedContentTypes: extTypes, allowsMultipleSelection: false) { result in
+            if case .success(let urls) = result, let first = urls.first {
+                vm.importExtensionFile(url: first)
+            }
+        }
+        .alert("Import từ GitHub", isPresented: $showGitHubAlert) {
+            TextField("owner/repo hoặc URL registry.json", text: $repoInput)
+            Button("Import") {
+                vm.importExtensionGitHub(repoInput)
+                repoInput = ""
+            }
+            Button("Huỷ", role: .cancel) {}
         }
     }
 

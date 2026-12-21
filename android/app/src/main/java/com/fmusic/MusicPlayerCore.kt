@@ -11,6 +11,8 @@ class MusicPlayerCore {
         @JvmStatic external fun parseLyrics(text: String): LyricsData
         @JvmStatic external fun getEqPresetNames(): Array<String>
         @JvmStatic external fun getEqBandLabel(band: Int, count: Int): String
+        @JvmStatic external fun getBackendName(): String
+        @JvmStatic external fun hasNonLatinScript(text: String): Boolean
 
         // ExtensionHost native bridge
         @JvmStatic external fun extInit(storageRoot: String)

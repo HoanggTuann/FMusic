@@ -40,6 +40,9 @@ public:
     const TrackInfo& info() const { return info_; }
     const std::vector<uint8_t>& coverArt() const { return cover_; }   // bytes ảnh gốc (JPEG/PNG...)
 
+    // Trả về tên backend giải mã đang dùng ("FFmpeg" hoặc "BASS Audio Library")
+    static const char* backendName();
+
     // Trả về sample rate đầu ra thực tế đang dùng
     int outRate() const { return outRate_; }
 

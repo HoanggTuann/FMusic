@@ -81,6 +81,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     @Published var currentLyric = -1
 
     // equalizer
+    let backendName = MusicPlayerCore.backendName()
     @Published var eqEnabled = false
     @Published var eqBandCount = 10
     @Published var eqGains = [Float](repeating: 0, count: 10)
@@ -698,6 +699,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if isPlaying {
             core.pause(); isPlaying = false
         } else {
+            try? AVAudioSession.sharedInstance().setActive(true)
             if core.ended { core.seekToSeconds(0) }
             core.play(); isPlaying = true
         }
@@ -712,6 +714,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         guard !tracks.isEmpty else { return }
         if automatic && repeatMode == .one {                         // lặp 1 bài
             core.seekToSeconds(0); core.play(); isPlaying = true
+            updateNowPlaying()
             return
         }
         var target: Int?
@@ -727,7 +730,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     }
 
     func previous() {
-        if core.position > 3 || currentIndex <= 0 { core.seekToSeconds(0) }
+        if core.position > 3 || currentIndex <= 0 { core.seekToSeconds(0); updateNowPlaying() }
         else { loadTrack(currentIndex - 1, autoplay: true) }
     }
 
@@ -783,13 +786,19 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if let cover {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: cover.size) { _ in cover }
         }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        let center = MPNowPlayingInfoCenter.default()
+        center.nowPlayingInfo = info
+        center.playbackState = isPlaying ? .playing : .paused
     }
 
     private func configureRemoteCommands() {
         let c = MPRemoteCommandCenter.shared()
+        c.playCommand.isEnabled = true
+        c.pauseCommand.isEnabled = true
+        c.togglePlayPauseCommand.isEnabled = true
         c.playCommand.addTarget { [weak self] _ in DispatchQueue.main.async { self?.play() }; return .success }
         c.pauseCommand.addTarget { [weak self] _ in DispatchQueue.main.async { self?.pause() }; return .success }
+        c.togglePlayPauseCommand.addTarget { [weak self] _ in DispatchQueue.main.async { self?.togglePlay() }; return .success }
         c.nextTrackCommand.addTarget { [weak self] _ in DispatchQueue.main.async { self?.next() }; return .success }
         c.previousTrackCommand.addTarget { [weak self] _ in DispatchQueue.main.async { self?.previous() }; return .success }
         c.changePlaybackPositionCommand.addTarget { [weak self] event in

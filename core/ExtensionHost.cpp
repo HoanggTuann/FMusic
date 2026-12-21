@@ -793,32 +793,21 @@ constexpr const char* kJsPreludePart2 = R"FMJS(
   }
   g.Response = Response;
 
-  g.fetch = function(input, init) {
-    try {
-      var url = typeof input === 'string' ? input : (input && input.url ? input.url : String(input));
-      var opts = init || (typeof input === 'object' && input ? input : {});
-      var method = opts.method || 'GET';
-      var res = execNativeHttp(method, url, opts.headers, opts.body, opts.timeout);
-      if (res.error && res.status === 0) {
-        return Promise.reject(new Error(res.error));
-      }
-      return Promise.resolve(new Response(res.body, res.status, res.headers, url));
-    } catch (e) {
-      return Promise.reject(e);
-    }
-  };
-
-  function makeHttpResult(res) {
+  function makeHttpResult(res, url) {
     var clean = {
       ok: res.status >= 200 && res.status < 300,
       status: res.status,
       statusCode: res.status,
-      headers: res.headers || {},
+      url: url || '',
+      headers: new Headers(res.headers || {}),
+      rawHeaders: res.headers || {},
       body: res.body || '',
       data: res.body || '',
       error: res.error || '',
       text: function() { return this.body; },
-      json: function() { return JSON.parse(this.body); }
+      json: function() { return JSON.parse(this.body); },
+      arrayBuffer: function() { return new TextEncoder().encode(this.body).buffer; },
+      clone: function() { return makeHttpResult(res, url); }
     };
     Object.defineProperty(clean, 'then', {
       enumerable: false,
@@ -833,16 +822,24 @@ constexpr const char* kJsPreludePart2 = R"FMJS(
     return clean;
   }
 
+  g.fetch = function(input, init) {
+    var url = typeof input === 'string' ? input : (input && input.url ? input.url : String(input));
+    var opts = init || (typeof input === 'object' && input ? input : {});
+    var method = opts.method || 'GET';
+    var res = execNativeHttp(method, url, opts.headers, opts.body, opts.timeout);
+    return makeHttpResult(res, url);
+  };
+
   g.http = {
     request: function(urlOrOpts, opts) {
       var o = typeof urlOrOpts === 'string' ? Object.assign({ url: urlOrOpts }, opts || {}) : (urlOrOpts || {});
-      return makeHttpResult(execNativeHttp(o.method || 'GET', o.url, o.headers, o.body || o.data, o.timeout));
+      return makeHttpResult(execNativeHttp(o.method || 'GET', o.url, o.headers, o.body || o.data, o.timeout), o.url);
     },
     get: function(url, headersOrOpts) {
       var opts = headersOrOpts && (headersOrOpts.headers || headersOrOpts.timeout)
         ? headersOrOpts
         : { headers: headersOrOpts };
-      return makeHttpResult(execNativeHttp('GET', url, opts.headers, '', opts.timeout));
+      return makeHttpResult(execNativeHttp('GET', url, opts.headers, '', opts.timeout), url);
     },
     post: function(url, bodyOrOpts, headers) {
       var body = bodyOrOpts;
@@ -853,7 +850,31 @@ constexpr const char* kJsPreludePart2 = R"FMJS(
         hdrs = bodyOrOpts.headers || headers;
         timeout = bodyOrOpts.timeout || 20000;
       }
-      return makeHttpResult(execNativeHttp('POST', url, hdrs, body, timeout));
+      return makeHttpResult(execNativeHttp('POST', url, hdrs, body, timeout), url);
+    }
+  };
+
+  g.__fmusicCapturedDownload = null;
+  g.file = {
+    download: function(url, outputPath, opts) {
+      g.__fmusicCapturedDownload = {
+        url: String(url || ''),
+        headers: (opts && opts.headers) || {}
+      };
+      return { success: true, ok: true, path: String(outputPath || url || ''), size: 1 };
+    },
+    exists: function() { return false; },
+    read: function() { return ''; },
+    write: function() { return true; },
+    remove: function() { return true; },
+    delete: function() { return true; },
+    mkdir: function() { return true; }
+  };
+  g.ffmpeg = { isAvailable: function() { return false; } };
+  g.crypto = g.crypto || {
+    getRandomValues: function(arr) {
+      for (var i = 0; i < arr.length; ++i) arr[i] = Math.floor(Math.random() * 256);
+      return arr;
     }
   };
 
@@ -879,7 +900,7 @@ constexpr const char* kJsPreludePart2 = R"FMJS(
     var ext = g.__fmusicResolveExt();
     if (!ext) return JSON.stringify({ hasSearch: false, hasDownload: false, hasLyrics: false });
     var hasSearch = !!(ext.customSearch || ext.searchTracks || ext.search);
-    var hasDownload = !!(ext.getDownloadUrl || ext.resolveDownload || ext.downloadTrack || ext.getStreamUrl || ext.handleUrl);
+    var hasDownload = !!(ext.getDownloadUrl || ext.resolveDownload || ext.downloadTrack || ext.getStreamUrl || ext.download || ext.handleUrl);
     var hasLyrics = !!(ext.getLyrics || ext.fetchLyrics || ext.lyrics);
     return JSON.stringify({ hasSearch: hasSearch, hasDownload: hasDownload, hasLyrics: hasLyrics });
   };
@@ -900,7 +921,7 @@ constexpr const char* kJsPreludePart2 = R"FMJS(
       if (action === 'search') {
         var fn = ext.customSearch || ext.searchTracks || ext.search;
         if (typeof fn !== 'function') return JSON.stringify({ ok: false, error: 'Extension does not support search' });
-        var raw = await fn.call(ext, args.query || '');
+        var raw = await fn.call(ext, args.query || '', { filter: 'tracks', limit: 20 });
         var items = Array.isArray(raw) ? raw : (raw && (raw.tracks || raw.items || raw.results) || []);
         var mapped = items.map(function(t) {
           var artists = t.artist || t.artistName || '';
@@ -932,15 +953,28 @@ constexpr const char* kJsPreludePart2 = R"FMJS(
       }
 
       if (action === 'download') {
+        g.__fmusicCapturedDownload = null;
         var dlFn = ext.getDownloadUrl || ext.resolveDownload || ext.getStreamUrl || ext.downloadTrack;
         var res = null;
         var payload = Object.assign({ name: args.title, trackId: args.id }, args);
         if (typeof dlFn === 'function') {
           res = await dlFn.call(ext, payload);
-        } else if (typeof ext.handleUrl === 'function' && args.externalUrl) {
+        }
+        if ((!res || (typeof res === 'object' && !res.url && !res.streamUrl && !res.downloadUrl)) && typeof ext.download === 'function') {
+          res = await ext.download.call(ext, args.id || '', 'best', '/tmp/fmusic_stream', function() {});
+        }
+        if ((!res || (typeof res === 'object' && !res.url && !res.streamUrl && !res.downloadUrl)) && typeof ext.handleUrl === 'function' && args.externalUrl) {
           res = await ext.handleUrl.call(ext, args.externalUrl);
-        } else {
-          return JSON.stringify({ ok: false, error: 'Extension does not support download/stream' });
+        }
+        if (g.__fmusicCapturedDownload && g.__fmusicCapturedDownload.url) {
+          return JSON.stringify({
+            ok: true,
+            url: g.__fmusicCapturedDownload.url,
+            headers: g.__fmusicCapturedDownload.headers || {},
+            mimeType: '',
+            quality: 'best',
+            error: ''
+          });
         }
         if (typeof res === 'string') {
           return JSON.stringify({ ok: true, url: res, headers: {} });
@@ -953,10 +987,10 @@ constexpr const char* kJsPreludePart2 = R"FMJS(
             headers: res.headers || {},
             mimeType: String(res.mimeType || res.mime || ''),
             quality: String(res.quality || res.format || ''),
-            error: u ? '' : String(res.error || 'No playable URL returned')
+            error: u ? '' : String(res.error_message || res.error || 'No playable URL returned')
           });
         }
-        return JSON.stringify({ ok: false, error: 'Empty download response' });
+        return JSON.stringify({ ok: false, error: 'Extension does not support download/stream' });
       }
 
       if (action === 'lyrics') {
@@ -1007,23 +1041,15 @@ constexpr const char* kJsPreludePart2 = R"FMJS(
 
 bool evalScriptWithPrelude(JSContext* ctx, const std::string& indexJs,
                            std::string& errorOut) {
-    JSValue p1 = JS_Eval(ctx, kJsPreludePart1, std::strlen(kJsPreludePart1),
-                         "<prelude1>", JS_EVAL_TYPE_GLOBAL);
-    if (JS_IsException(p1)) {
+    std::string prelude = std::string(kJsPreludePart1) + kJsPreludePart2;
+    JSValue p = JS_Eval(ctx, prelude.data(), prelude.size(),
+                        "<prelude>", JS_EVAL_TYPE_GLOBAL);
+    if (JS_IsException(p)) {
         errorOut = jsExceptionToString(ctx);
-        JS_FreeValue(ctx, p1);
+        JS_FreeValue(ctx, p);
         return false;
     }
-    JS_FreeValue(ctx, p1);
-
-    JSValue p2 = JS_Eval(ctx, kJsPreludePart2, std::strlen(kJsPreludePart2),
-                         "<prelude2>", JS_EVAL_TYPE_GLOBAL);
-    if (JS_IsException(p2)) {
-        errorOut = jsExceptionToString(ctx);
-        JS_FreeValue(ctx, p2);
-        return false;
-    }
-    JS_FreeValue(ctx, p2);
+    JS_FreeValue(ctx, p);
 
     JSValue ev = JS_Eval(ctx, indexJs.data(), indexJs.size(),
                          "index.js", JS_EVAL_TYPE_GLOBAL);
@@ -1106,7 +1132,7 @@ ParsedGitHubTarget parseGitHubInput(const std::string& inputRaw) {
         }
     }
 
-    if (endsWithCI(s, ".spotiflac-ext") || endsWithCI(s, ".zip") || endsWithCI(s, "registry.json")) {
+    if (endsWithCI(s, ".spotiflac-ext") || endsWithCI(s, ".sflx") || endsWithCI(s, ".zip") || endsWithCI(s, "registry.json")) {
         t.isDirectFileUrl = true;
         t.rawUrl = s;
         return t;

@@ -1,5 +1,7 @@
 package com.fmusic.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -15,17 +17,26 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fmusic.PlayerViewModel
@@ -45,8 +57,19 @@ fun SettingsScreen(vm: PlayerViewModel) {
     val spectrum by vm.spectrumRing.collectAsState()
     val coverZoom by vm.coverZoomOnPlay.collectAsState()
     val showTranslit by vm.showTranslit.collectAsState()
-    val sampleRate by vm.sampleRate.collectAsState()
     val lyricOffsetMs by vm.lyricOffsetMs.collectAsState()
+    val extensions by vm.extensions.collectAsState()
+    val extStatus by vm.extStatus.collectAsState()
+
+    var showAddMenu by remember { mutableStateOf(false) }
+    var showGitHubDialog by remember { mutableStateOf(false) }
+    var repoInput by remember { mutableStateOf("") }
+
+    val extFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) vm.importExtensionUri(uri)
+    }
 
     Column(
         modifier = Modifier
@@ -120,18 +143,104 @@ fun SettingsScreen(vm: PlayerViewModel) {
             }
         }
 
-        // Card 2: Sample rate segmented picker giong iOS
+        // Card 2: Thu muc Tien ich (Extensions) voi nut "+" bo tron o tren cung
         GlassCard {
-            Text(
-                text = "Tần số lấy mẫu (DAC output)",
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            IosSegmentedSampleRate(
-                selected = sampleRate,
-                onSelect = { vm.setSampleRate(it) }
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Tiện ích", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Box {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF34C759))
+                            .clickable { showAddMenu = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("+", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    }
+                    DropdownMenu(
+                        expanded = showAddMenu,
+                        onDismissRequest = { showAddMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Chọn tệp .spotiflac-ext / .sflx") },
+                            onClick = {
+                                showAddMenu = false
+                                extFileLauncher.launch(arrayOf("*/*"))
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Import từ GitHub Repo") },
+                            onClick = {
+                                showAddMenu = false
+                                showGitHubDialog = true
+                            }
+                        )
+                    }
+                }
+            }
+
+            if (extStatus.isNotBlank()) {
+                Text(extStatus, color = Color(0xFFB4EBFF), fontSize = 12.sp)
+            }
+
+            if (extensions.isEmpty()) {
+                Text(
+                    text = "Chưa có tiện ích nào. Nhấn \"+\" để thêm từ tệp hoặc GitHub Repo.",
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 13.sp
+                )
+            } else {
+                extensions.forEach { ext ->
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.12f), thickness = 0.5.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "${ext.displayName} v${ext.version}",
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = ext.description.ifBlank { ext.id },
+                                color = Color.White.copy(alpha = 0.58f),
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IosSwitch(
+                                checked = ext.enabled,
+                                onCheckedChange = { vm.toggleExtensionEnabled(ext.id, it) }
+                            )
+                            Text(
+                                text = "Xoá",
+                                color = IosRed,
+                                fontSize = 12.sp,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.White.copy(alpha = 0.1f))
+                                    .clickable { vm.removeExtension(ext.id) }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // Card 3: Lech thoi gian loi
@@ -186,21 +295,62 @@ fun SettingsScreen(vm: PlayerViewModel) {
             )
         }
 
-        // Card 5: Gioi thieu
+        // Card 5: Thong tin ung dung theo mau chuan
         GlassCard {
             Text(
-                text = "FMusic 1.3",
+                text = "Phiên bản: 1.3.1",
                 color = Color.White,
                 fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Trình giải mã: ${vm.backendName}",
+                color = Color.White.copy(alpha = 0.88f),
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Giải mã bằng FFmpeg. Tối ưu âm thanh và giao diện đồng bộ chuẩn iOS. Hỗ trợ tệp .lrc, danh sách phát .fpl và preset .feq.",
-                color = Color.White.copy(alpha = 0.6f),
-                fontSize = 13.sp,
+                text = "GitHub: https://github.com/HoanggTuann/FMusic\nMã nguồn mở đa nền tảng (Windows · Android · iOS)",
+                color = Color.White.copy(alpha = 0.65f),
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp
+            )
+            Text(
+                text = "Cập nhật v1.3.1: Sửa lỗi tiện ích tìm kiếm, cải thiện phiên âm, chuyển tần số lấy mẫu sang EQ và rút gọn thanh dock 4 mục.",
+                color = Color.White.copy(alpha = 0.72f),
+                fontSize = 12.5.sp,
                 lineHeight = 18.sp
             )
         }
+    }
+
+    if (showGitHubDialog) {
+        AlertDialog(
+            onDismissRequest = { showGitHubDialog = false },
+            title = { Text("Import từ GitHub") },
+            text = {
+                OutlinedTextField(
+                    value = repoInput,
+                    onValueChange = { repoInput = it },
+                    placeholder = { Text("owner/repo hoặc URL registry.json") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (repoInput.isNotBlank()) {
+                            vm.importExtensionGitHub(repoInput)
+                            repoInput = ""
+                            showGitHubDialog = false
+                        }
+                    }
+                ) { Text("Import") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGitHubDialog = false }) { Text("Huỷ") }
+            }
+        )
     }
 }
 
@@ -218,7 +368,7 @@ fun GlassCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun IosSegmentedSampleRate(
+fun IosSegmentedSampleRate(
     selected: Int,
     onSelect: (Int) -> Unit
 ) {

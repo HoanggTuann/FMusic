@@ -10,6 +10,7 @@
 #include "Equalizer.h"
 #include "ExtensionHost.h"
 #include "Lyrics.h"
+#include "Transliterator.h"
 
 #define TAG "FMusic"
 
@@ -461,6 +462,16 @@ Java_com_fmusic_MusicPlayerCore_getEqBandCount(JNIEnv*, jobject, jlong h) {
 JNIEXPORT jstring JNICALL
 Java_com_fmusic_MusicPlayerCore_getEqBandLabel(JNIEnv* env, jclass, jint band, jint count) {
     return toJString(env, Equalizer::bandLabel(band, count));
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_fmusic_MusicPlayerCore_getBackendName(JNIEnv* env, jclass) {
+    return toJString(env, AudioDecoder::backendName());
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_fmusic_MusicPlayerCore_hasNonLatinScript(JNIEnv* env, jclass, jstring text) {
+    return Transliterator::hasNonLatinScript(fromJString(env, text)) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jobjectArray JNICALL

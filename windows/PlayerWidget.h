@@ -266,5 +266,5 @@ private:
     QString extSearchQuery_, extStatus_;
     bool extBusy_ = false;
     double extScroll_ = 0.0;
-    QRectF extImportFileRect_, extImportRepoRect_, extSearchBoxRect_;
+    QRectF extAddRect_, extImportFileRect_, extImportRepoRect_, extSearchBoxRect_;
 };

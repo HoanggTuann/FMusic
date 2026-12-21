@@ -7,13 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Tên phiên bản / Tag name (ví dụ: v1.3)'
+        description: 'Tên phiên bản / Tag name (ví dụ: v1.3.1)'
         required: false
-        default: 'v1.3'
+        default: 'v1.3.1'
       release_name:
         description: 'Tiêu đề bản phát hành'
         required: false
-        default: 'FMusic v1.3'
+        default: 'FMusic v1.3.1'
       prerelease:
         description: 'Đánh dấu là bản thử nghiệm (Pre-release)'
         type: boolean
@@ -81,7 +81,7 @@ jobs:
           set "ISCC=C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if not exist "%ISCC%" set "ISCC=C:\Program Files\Inno Setup 6\ISCC.exe"
           if not exist "%ISCC%" for /f "delims=" %%i in ('where iscc 2^>nul') do set "ISCC=%%i"
-          "%ISCC%" /DMyAppVersion=1.3.0 Installer\FMusic.iss
+          "%ISCC%" /DMyAppVersion=1.3.1 Installer\FMusic.iss
 
       - name: Package Portable ZIP & Build BASS Edition
         shell: msys2 {0}
@@ -90,7 +90,7 @@ jobs:
           powershell -Command "Compress-Archive -Path windows/dist/* -DestinationPath installer-out/FMusic-Windows-Portable.zip -Force"
           mkdir -p windows/bass_sdk
           cd windows/bass_sdk
-          for pkg in bass24 bassflac24 bassopus24 bassalac24 basswv24 bassdsd24; do
+          for pkg in bass24 bassflac24 bassopus24 bassalac24 basswv24 bassdsd24 basswasapi24; do
             curl -fsSL --retry 3 "https://www.un4seen.com/files/${pkg}.zip" -o "${pkg}.zip"
             unzip -oq "${pkg}.zip"
           done
@@ -359,8 +359,8 @@ jobs:
             TITLE="FMusic ${{ github.ref_name }}"
             PRERELEASE="false"
           else
-            TAG="v1.3"
-            TITLE="FMusic v1.3"
+            TAG="v1.3.1"
+            TITLE="FMusic v1.3.1"
             PRERELEASE="false"
           fi
           echo "tag=$TAG" >> $GITHUB_OUTPUT

@@ -263,6 +263,18 @@ struct EQView: View {
             .buttonStyle(.plain)
 
             Text("Kéo để chỉnh · chạm hai lần để về 0 dB").font(.footnote).opacity(0.5)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Tần số lấy mẫu (DAC output)").font(.subheadline.weight(.semibold))
+                Picker("Tần số lấy mẫu", selection: Binding(get: { vm.sampleRate }, set: { vm.setSampleRate($0) })) {
+                    Text("44,100 Hz").tag(44100)
+                    Text("48,000 Hz").tag(48000)
+                    Text("96,000 Hz").tag(96000)
+                }
+                .pickerStyle(.segmented)
+            }
+            .padding(.top, 4)
+
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)

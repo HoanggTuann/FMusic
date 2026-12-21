@@ -216,6 +216,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     val currentLyric: StateFlow<Int> = _currentLyric.asStateFlow()
 
     // EQ
+    val backendName: String by lazy { MusicPlayerCore.getBackendName() }
     val eqPresetNames: List<String> by lazy { MusicPlayerCore.getEqPresetNames().toList() }
 
     private val _eqEnabled = MutableStateFlow(false)
@@ -788,7 +789,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
         val parsed = MusicPlayerCore.parseLyrics(text)
         _lyricsSynced.value = parsed.synced
-        _lyrics.value = parsed.lines.mapIndexed { i, l -> LyricLine(i, l.time, l.text, l.translit) }
+        _lyrics.value = parsed.lines.mapIndexed { i, l ->
+            var tr = l.translit
+            if (android.os.Build.VERSION.SDK_INT >= 29 &&
+                MusicPlayerCore.hasNonLatinScript(l.text) &&
+                (tr.isBlank() || MusicPlayerCore.hasNonLatinScript(tr))) {
+                val icu = runCatching {
+                    android.icu.text.Transliterator.getInstance("Any-Latin; Latin-ASCII")
+                        .transliterate(l.text)
+                        .trim()
+                }.getOrNull()
+                if (!icu.isNullOrBlank()) tr = icu
+            }
+            LyricLine(i, l.time, l.text, tr)
+        }
         _currentLyric.value = -1
     }
 

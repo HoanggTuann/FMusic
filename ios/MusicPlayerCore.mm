@@ -1,4 +1,5 @@
 #import "MusicPlayerCore.h"
+#import <CoreFoundation/CoreFoundation.h>
 #include <algorithm>
 #include <memory>
 #include <mutex>
@@ -9,6 +10,7 @@
 #include "ExtensionHost.h"
 #include "Lyrics.h"
 #include "Player.h"
+#include "Transliterator.h"
 
 @implementation MPCTrackInfo
 @end
@@ -214,6 +216,10 @@ static ExtensionHost &SharedExtHost() {
     return NS(Equalizer::bandLabel((int)band, (int)count));
 }
 
++ (NSString *)backendName {
+    return NS(AudioDecoder::backendName());
+}
+
 // ----- Tiện ích tĩnh -----
 + (MPCTrackInfo *)probePath:(NSString *)path {
     TrackInfo ti;
@@ -221,15 +227,60 @@ static ExtensionHost &SharedExtHost() {
     return MakeInfo(ti);
 }
 
+static NSString *AppleTransliterate(NSString *text, BOOL japanese) {
+    if (text.length == 0) return @"";
+    if (japanese) {
+        CFLocaleRef jaLoc = CFLocaleCreate(kCFAllocatorDefault, CFSTR("ja"));
+        CFStringTokenizerRef tok = CFStringTokenizerCreate(
+            kCFAllocatorDefault, (__bridge CFStringRef)text,
+            CFRangeMake(0, text.length), kCFStringTokenizerUnitWord, jaLoc
+        );
+        NSMutableString *out = [NSMutableString string];
+        CFStringTokenizerTokenType type;
+        while ((type = CFStringTokenizerAdvanceToNextToken(tok)) != kCFStringTokenizerTokenNone) {
+            CFTypeRef latin = CFStringTokenizerCopyCurrentTokenAttribute(tok, kCFStringTokenizerAttributeLatinTranscription);
+            CFRange r = CFStringTokenizerGetCurrentTokenRange(tok);
+            if (latin && CFGetTypeID(latin) == CFStringGetTypeID()) {
+                NSString *rom = (__bridge NSString *)latin;
+                if (out.length > 0 && ![out hasSuffix:@" "]) [out appendString:@" "];
+                [out appendString:rom];
+            } else if (r.location != kCFNotFound && r.length > 0) {
+                [out appendString:[text substringWithRange:NSMakeRange(r.location, r.length)]];
+            }
+            if (latin) CFRelease(latin);
+        }
+        CFRelease(tok);
+        if (jaLoc) CFRelease(jaLoc);
+        NSString *trimmed = [out stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (trimmed.length > 0 && !Transliterator::hasNonLatinScript(trimmed.UTF8String ?: "")) {
+            return trimmed;
+        }
+    }
+    NSMutableString *mut = [text mutableCopy];
+    CFStringTransform((__bridge CFMutableStringRef)mut, NULL, kCFStringTransformToLatin, false);
+    CFStringTransform((__bridge CFMutableStringRef)mut, NULL, kCFStringTransformStripCombiningMarks, false);
+    return [mut stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
 + (MPCLyrics *)parseLyrics:(NSString *)text {
     Lyrics ly;
     ly.parse(text.UTF8String ?: "");
+    bool songHasKana = false;
+    for (const LyricLine &l : ly.lines()) {
+        if (Transliterator::hasJapaneseKana(l.text)) { songHasKana = true; break; }
+    }
     NSMutableArray<MPCLyricLine *> *arr = [NSMutableArray arrayWithCapacity:ly.lines().size()];
     for (const LyricLine &l : ly.lines()) {
         MPCLyricLine *line = [MPCLyricLine new];
         line.time = l.time;
         line.text = NS(l.text);
-        line.translit = NS(l.translit);
+        std::string tr = l.translit;
+        if (Transliterator::hasNonLatinScript(l.text) &&
+            (tr.empty() || Transliterator::hasNonLatinScript(tr))) {
+            NSString *native = AppleTransliterate(line.text, songHasKana ? YES : NO);
+            if (native.length > 0) tr = native.UTF8String ?: tr;
+        }
+        line.translit = NS(tr);
         [arr addObject:line];
     }
     MPCLyrics *out = [MPCLyrics new];

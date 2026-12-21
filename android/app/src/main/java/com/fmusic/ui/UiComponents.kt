@@ -439,3 +439,20 @@ fun TrayArrowIcon(up: Boolean, tint: Color = Color.White, size: Dp = 16.dp, modi
         drawPath(head, tint, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
+
+@Composable
+fun SearchIcon(tint: Color = Color.White, size: Dp = 20.dp, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width; val h = this.size.height; val sw = w * 0.11f
+        val r = w * 0.29f
+        val cx = w * 0.43f; val cy = h * 0.43f
+        drawCircle(tint, radius = r, center = Offset(cx, cy), style = Stroke(sw))
+        drawLine(
+            tint,
+            start = Offset(cx + r * 0.72f, cy + r * 0.72f),
+            end = Offset(w * 0.85f, h * 0.85f),
+            strokeWidth = sw,
+            cap = StrokeCap.Round
+        )
+    }
+}

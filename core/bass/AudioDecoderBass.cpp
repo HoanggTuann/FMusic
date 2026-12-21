@@ -122,6 +122,10 @@ void ensureBassInitialized() {
         BASS_SetConfig(BASS_CONFIG_WASAPI_PERSIST, TRUE);
         BASS_SetConfig(BASS_CONFIG_UNICODE, TRUE);
         const std::string dir = exeDirectory();
+        {
+            std::wstring wasapiPath = utf8ToWide(dir + "basswasapi.dll");
+            if (!LoadLibraryW(wasapiPath.c_str())) LoadLibraryW(L"basswasapi.dll");
+        }
         const char* plugins[] = {
             "bassflac.dll", "bassopus.dll", "bassalac.dll", "basswv.dll", "bassdsd.dll", "bass_aac.dll"
         };
@@ -397,6 +401,8 @@ HSTREAM openBassStream(const std::string& utf8Path) {
 
 AudioDecoder::AudioDecoder(int outRate)
     : outRate_(outRate > 0 ? outRate : 44100) {}
+
+const char* AudioDecoder::backendName() { return "BASS Audio Library"; }
 
 AudioDecoder::~AudioDecoder() { close(); }
 

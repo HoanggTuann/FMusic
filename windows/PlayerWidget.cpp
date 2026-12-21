@@ -19,6 +19,7 @@
 #include <QPainterPath>
 #include <QCloseEvent>
 #include <QEventLoop>
+#include <QMenu>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -43,6 +44,7 @@
 #include <windows.h>
 #include <objbase.h>
 #include <winhttp.h>
+#include <dwmapi.h>
 
 namespace {
 // GUID_CONSOLE_DISPLAY_STATE: {6fe69556-704a-47a0-8f24-c28d936fda47}
@@ -891,6 +893,18 @@ void PlayerWidget::handlePanelPress(const QPointF& pt, Qt::MouseButton b) {
             saveEq();
             break;
         }
+        for (int i = 0; i < 3; ++i) {
+            if (srRects_[i].contains(pt)) {
+                const int rates[3] = { 44100, 48000, 96000 };
+                if (sampleRate_ != rates[i]) {
+                    sampleRate_ = rates[i];
+                    player_.setSampleRate(sampleRate_);
+                    initAudioSink(true);
+                    saveSettings();
+                }
+                return;
+            }
+        }
         if (eqModeRects_[0].contains(pt) && eqBandCount_ != 10) {
             eqBandCount_ = 10;
             player_.eq().setBandCount(10);
@@ -932,8 +946,15 @@ void PlayerWidget::handlePanelPress(const QPointF& pt, Qt::MouseButton b) {
     }
     case Panel::Extensions: {
         if (b != Qt::LeftButton) break;
-        if (extImportFileRect_.contains(pt)) { importExtArchive(); break; }
-        if (extImportRepoRect_.contains(pt)) { importExtFromGitHub(); break; }
+        if (extAddRect_.contains(pt)) {
+            QMenu menu(this);
+            QAction* aFile = menu.addAction(QStringLiteral("Chọn tệp .spotiflac-ext / .sflx"));
+            QAction* aRepo = menu.addAction(QStringLiteral("Import từ GitHub Repo"));
+            QAction* chosen = menu.exec(QCursor::pos());
+            if (chosen == aFile) importExtArchive();
+            else if (chosen == aRepo) importExtFromGitHub();
+            break;
+        }
         if (extSearchBoxRect_.contains(pt)) {
             bool ok = false;
             const QString q = QInputDialog::getText(this, QStringLiteral("Tìm nhạc qua Extension"),
@@ -978,19 +999,6 @@ void PlayerWidget::handlePanelPress(const QPointF& pt, Qt::MouseButton b) {
     }
     case Panel::Settings: {
         if (b != Qt::LeftButton) break;
-        // Kiểm tra nút sample rate (hàng 6)
-        for (int i = 0; i < 3; ++i) {
-            if (srRects_[i].contains(pt)) {
-                const int rates[3] = { 44100, 48000, 96000 };
-                if (sampleRate_ != rates[i]) {
-                    sampleRate_ = rates[i];
-                    player_.setSampleRate(sampleRate_);
-                    initAudioSink(true);
-                    saveSettings();
-                }
-                return;
-            }
-        }
         for (int i = 0; i < 6; ++i) {
             const QRectF r = settingsRow(i);
             if (!r.contains(pt)) continue;
@@ -1355,20 +1363,20 @@ void PlayerWidget::drawBackdrop(QPainter& p, const QPixmap& pix, double t, doubl
 }
 
 void PlayerWidget::drawBackground(QPainter& p, double t) {
-    p.fillRect(rect(), QColor(8, 8, 10));
-    if (setAmbient_) {
+    p.fillRect(rect(), QColor(6, 6, 9));
+    if (setAmbient_ && !bg_.isNull()) {
         if (bgFade_ < 1.f) drawBackdrop(p, bgPrev_, t, 1.0);
         drawBackdrop(p, bg_, t, bgFade_);
+        p.fillRect(rect(), QColor(0, 0, 0, 128));
     } else {
         QLinearGradient base(0, 0, width(), height());
-        base.setColorAt(0, QColor(38, 34, 52));
-        base.setColorAt(1, QColor(12, 12, 16));
+        base.setColorAt(0, QColor(14, 14, 18));
+        base.setColorAt(1, QColor(4, 4, 6));
         p.fillRect(rect(), base);
     }
-    p.fillRect(rect(), QColor(0, 0, 0, 95));                        // dim tối
-    QLinearGradient g(0, 0, 0, height());                           // vignette
-    g.setColorAt(0.0, QColor(0, 0, 0, 25));
-    g.setColorAt(1.0, QColor(0, 0, 0, 135));
+    QLinearGradient g(0, 0, 0, height());
+    g.setColorAt(0.0, QColor(0, 0, 0, 30));
+    g.setColorAt(1.0, QColor(0, 0, 0, 150));
     p.fillRect(rect(), g);
 }
 
@@ -1912,25 +1920,34 @@ void PlayerWidget::drawEq(QPainter& p) {
         }
     }
 
-    // v1.1: Nút Lưu Preset FEQ và Tải FEQ
-    eqSaveRect_ = QRectF(in.left() + 10, in.bottom() - 32, 120, 28);
-    eqExportRect_ = QRectF(in.left() + 140, in.bottom() - 32, 120, 28);
+    // v1.1: Nút Lưu Preset FEQ và Tải FEQ + Tần số lấy mẫu
+    eqSaveRect_ = QRectF(in.left() + 4, in.bottom() - 32, 92, 28);
+    eqExportRect_ = QRectF(in.left() + 102, in.bottom() - 32, 92, 28);
     auto pillBtn = [&](const QRectF& r, const QString& title) {
         p.setPen(Qt::NoPen);
         p.setBrush(QColor(255, 255, 255, 38));
         p.drawRoundedRect(r, 14, 14);
         p.setBrush(Qt::NoBrush);
         p.setPen(QColor(255, 255, 255, 220));
-        p.setFont(uiFont(12, true));
+        p.setFont(uiFont(11, true));
         p.drawText(r, Qt::AlignCenter, title);
     };
-    pillBtn(eqSaveRect_, QStringLiteral("💾 Lưu FEQ"));
-    pillBtn(eqExportRect_, QStringLiteral("📂 Tải FEQ"));
+    pillBtn(eqSaveRect_, QStringLiteral("Lưu FEQ"));
+    pillBtn(eqExportRect_, QStringLiteral("Tải FEQ"));
 
-    p.setPen(QColor(255, 255, 255, 105));
-    p.setFont(uiFont(11));
-    p.drawText(QRectF(in.left() + 270, in.bottom() - 30, in.width() - 270, 24), Qt::AlignRight | Qt::AlignVCenter,
-               QStringLiteral("Nhấp đúp thanh: về 0 dB"));
+    const int rates[3] = { 44100, 48000, 96000 };
+    const QString rateLabels[3] = { QStringLiteral("44.1k"), QStringLiteral("48k"), QStringLiteral("96k") };
+    const double srW = 46.0;
+    for (int i = 0; i < 3; ++i) {
+        srRects_[i] = QRectF(in.right() - (3 - i) * (srW + 4) + 4, in.bottom() - 32, srW, 28);
+        const bool act = (sampleRate_ == rates[i]);
+        p.setPen(Qt::NoPen);
+        p.setBrush(act ? QColor(52, 199, 89) : QColor(255, 255, 255, 38));
+        p.drawRoundedRect(srRects_[i], 14, 14);
+        p.setPen(act ? Qt::white : QColor(255, 255, 255, 200));
+        p.setFont(uiFont(11, true));
+        p.drawText(srRects_[i], Qt::AlignCenter, rateLabels[i]);
+    }
 }
 
 // ------------------------------- Cài đặt -------------------------------
@@ -2086,39 +2103,24 @@ void PlayerWidget::drawSettings(QPainter& p) {
            QString("%1%2 ms").arg(setLyricOffsetMs_ > 0 ? "+" : "").arg(int(setLyricOffsetMs_)),
            (setLyricOffsetMs_ + 2000.0) / 4000.0);
 
-    // v1.1: Tần số lấy mẫu (Sample Rate)
+    // Thông tin ứng dụng theo mẫu chuẩn
     r = settingsRow(6);
-    label(r, QStringLiteral("Tần số lấy mẫu"), QStringLiteral("Tần số DAC xuất âm thanh (Hz)"));
-    const int rates[3] = { 44100, 48000, 96000 };
-    const QString rateLabels[3] = { QStringLiteral("44.1k"), QStringLiteral("48k"), QStringLiteral("96k") };
-    const double bw = 54.0;
-    for (int i = 0; i < 3; ++i) {
-        srRects_[i] = QRectF(r.right() - 180 + i * (bw + 6), r.center().y() - 14, bw, 28);
-        const bool act = (sampleRate_ == rates[i]);
-        p.setPen(Qt::NoPen);
-        p.setBrush(act ? QColor(52, 199, 89) : QColor(255, 255, 255, 38));
-        p.drawRoundedRect(srRects_[i], 14, 14);
-        p.setBrush(Qt::NoBrush);
-        p.setPen(act ? Qt::white : QColor(255, 255, 255, 200));
-        p.setFont(uiFont(12, true));
-        p.drawText(srRects_[i], Qt::AlignCenter, rateLabels[i]);
-    }
-
-    // Giới thiệu
-    r = settingsRow(7);
     p.setPen(QPen(QColor(255, 255, 255, 30), 1));
     p.drawLine(QPointF(r.left(), r.top() - 4), QPointF(r.right(), r.top() - 4));
     p.setPen(QColor(255, 255, 255, 235));
-    p.setFont(uiFont(14, true));
-    p.drawText(QRectF(r.left(), r.top() + 2, r.width(), 20), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("FMusic 1.3"));
-    p.setPen(QColor(255, 255, 255, 125));
+    p.setFont(uiFont(13, true));
+    p.drawText(QRectF(r.left(), r.top() + 2, r.width(), 18), Qt::AlignLeft | Qt::AlignVCenter,
+               QStringLiteral("Phiên bản: 1.3.1"));
+    p.setPen(QColor(255, 255, 255, 185));
+    p.setFont(uiFont(12, true));
+    p.drawText(QRectF(r.left(), r.top() + 22, r.width(), 18), Qt::AlignLeft | Qt::AlignVCenter,
+               QStringLiteral("Trình giải mã: ") + QString::fromUtf8(AudioDecoder::backendName()));
+    p.setPen(QColor(255, 255, 255, 130));
     p.setFont(uiFont(11));
-    const QString media = media_.available() ? QStringLiteral("Điều khiển media Windows: bật (SMTC)")
-                        : hotkeysOn_         ? QStringLiteral("Phím media: dùng phím toàn cục (chế độ dự phòng)")
-                                             : QStringLiteral("Phím media: chưa đăng ký được");
-    p.drawText(QRectF(r.left(), r.top() + 22, r.width(), 16), Qt::AlignLeft | Qt::AlignVCenter, media);
-    p.drawText(QRectF(r.left(), r.top() + 38, r.width(), 16), Qt::AlignLeft | Qt::AlignVCenter,
-               QStringLiteral("Lõi C++ · FFmpeg · EQ 20 dải · Phiên âm lời · Extensions (.spotiflac-ext)"));
+    p.drawText(QRectF(r.left(), r.top() + 42, r.width(), 16), Qt::AlignLeft | Qt::AlignVCenter,
+               QStringLiteral("GitHub: https://github.com/HoanggTuann/FMusic"));
+    p.drawText(QRectF(r.left(), r.top() + 58, r.width(), 18), Qt::AlignLeft | Qt::AlignVCenter,
+               QStringLiteral("Cập nhật 1.3.1: Sửa extension, BASSWASAPI & nền đen"));
 }
 
 // ------------------------------- Extensions (.spotiflac-ext & GitHub) -------------------------------
@@ -2333,26 +2335,22 @@ void PlayerWidget::drawExtensions(QPainter& p) {
     const QRectF in = panelInner();
     p.setPen(QColor(255, 255, 255, 240));
     p.setFont(uiFont(20, true));
-    p.drawText(QRectF(in.left(), in.top(), in.width(), 32), Qt::AlignLeft | Qt::AlignVCenter,
-               QStringLiteral("Tiện ích mở rộng"));
+    p.drawText(QRectF(in.left(), in.top(), in.width() - 44, 32), Qt::AlignLeft | Qt::AlignVCenter,
+               QStringLiteral("Tìm kiếm & Tiện ích"));
 
-    auto pill = [&](const QRectF& r, const QString& txt, bool accent = false) {
-        p.setPen(Qt::NoPen);
-        p.setBrush(accent ? QColor(52, 199, 89, 220) : QColor(255, 255, 255, 40));
-        p.drawRoundedRect(r, 14, 14);
-        p.setPen(QColor(255, 255, 255, 240));
-        p.setFont(uiFont(12, true));
-        p.drawText(r, Qt::AlignCenter, txt);
-        p.setBrush(Qt::NoBrush);
-    };
+    // Dấu "+" bo tròn đặt ở trên cùng để thêm extension (.spotiflac-ext / GitHub)
+    extAddRect_ = QRectF(in.right() - 32, in.top(), 32, 32);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(52, 199, 89, 230));
+    p.drawEllipse(extAddRect_);
+    p.setPen(Qt::white);
+    p.setFont(uiFont(20, true));
+    p.drawText(extAddRect_, Qt::AlignCenter, QStringLiteral("+"));
 
-    const double halfW = (in.width() - 10.0) / 2.0;
-    extImportFileRect_ = QRectF(in.left(), in.top() + 40, halfW, 30);
-    extImportRepoRect_ = QRectF(in.left() + halfW + 10.0, in.top() + 40, halfW, 30);
-    pill(extImportFileRect_, QStringLiteral("📦 Chọn .spotiflac-ext"));
-    pill(extImportRepoRect_, QStringLiteral("🐙 Import GitHub Repo"), true);
+    extImportFileRect_ = QRectF();
+    extImportRepoRect_ = QRectF();
 
-    extSearchBoxRect_ = QRectF(in.left(), in.top() + 78, in.width(), 32);
+    extSearchBoxRect_ = QRectF(in.left(), in.top() + 44, in.width(), 34);
     p.setPen(QPen(QColor(255, 255, 255, 45), 1));
     p.setBrush(QColor(255, 255, 255, 24));
     p.drawRoundedRect(extSearchBoxRect_, 12, 12);
@@ -2447,6 +2445,17 @@ void PlayerWidget::showEvent(QShowEvent* e) {
     displayOff_ = false;
     updateFrameTimer();
 #ifdef Q_OS_WIN
+    {
+        const HWND hwnd = reinterpret_cast<HWND>(winId());
+        BOOL dark = TRUE;
+        DwmSetWindowAttribute(hwnd, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, &dark, sizeof(dark));
+        COLORREF caption = 0x000A0808;
+        COLORREF text = 0x00FFFFFF;
+        COLORREF border = 0x001E1A1A;
+        DwmSetWindowAttribute(hwnd, 35 /*DWMWA_CAPTION_COLOR*/, &caption, sizeof(caption));
+        DwmSetWindowAttribute(hwnd, 36 /*DWMWA_TEXT_COLOR*/, &text, sizeof(text));
+        DwmSetWindowAttribute(hwnd, 34 /*DWMWA_BORDER_COLOR*/, &border, sizeof(border));
+    }
     if (!powerNotifyInit_) {
         powerNotifyInit_ = true;
         registerPowerNotifications();

@@ -1,7 +1,5 @@
 package com.fmusic.ui
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,12 +17,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -50,14 +46,6 @@ fun ExtensionsScreen(vm: PlayerViewModel) {
     val status by vm.extStatus.collectAsState()
 
     var searchQuery by remember { mutableStateOf("") }
-    var showGitHubDialog by remember { mutableStateOf(false) }
-    var repoInput by remember { mutableStateOf("") }
-
-    val extFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) vm.importExtensionUri(uri)
-    }
 
     LazyColumn(
         modifier = Modifier
@@ -75,9 +63,9 @@ fun ExtensionsScreen(vm: PlayerViewModel) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Tiện ích (.spotiflac-ext)",
+                    text = "Tìm kiếm trực tuyến",
                     color = Color.White,
-                    fontSize = 22.sp,
+                    fontSize = 24.sp,
                     fontWeight = FontWeight.Bold
                 )
                 if (busy) {
@@ -91,50 +79,10 @@ fun ExtensionsScreen(vm: PlayerViewModel) {
         }
 
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.16f))
-                        .clickable { extFileLauncher.launch(arrayOf("*/*")) }
-                        .padding(vertical = 11.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Chọn .spotiflac-ext",
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(CircleShape)
-                        .background(Color(0xFF34C759).copy(alpha = 0.85f))
-                        .clickable { showGitHubDialog = true }
-                        .padding(vertical = 11.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Import GitHub Repo",
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-        }
-
-        item {
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Tìm bài hát qua extension...", color = Color.White.copy(alpha = 0.5f)) },
+                placeholder = { Text("Tìm tên bài hát, nghệ sĩ...", color = Color.White.copy(alpha = 0.5f)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { vm.searchExtensions(searchQuery) }),
@@ -172,69 +120,21 @@ fun ExtensionsScreen(vm: PlayerViewModel) {
             }
         }
 
-        if (extensions.isEmpty()) {
+        if (extensions.none { it.enabled }) {
             item {
                 GlassCard {
                     Text(
-                        text = "Chưa có extension nào được cài",
+                        text = "Chưa có tiện ích tìm kiếm nào đang bật",
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Hỗ trợ gói .spotiflac-ext (manifest.json, index.js, icon.png) hoặc nhập link GitHub repo (owner/repo, URL repo, registry.json).",
+                        text = "Vào Cài đặt → Tiện ích và nhấn nút \"+\" để cài .spotiflac-ext hoặc import GitHub Repo.",
                         color = Color.White.copy(alpha = 0.65f),
                         fontSize = 13.sp,
                         lineHeight = 18.sp
                     )
-                }
-            }
-        } else {
-            items(extensions, key = { it.id }) { ext ->
-                GlassCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                            Text(
-                                text = "${ext.displayName} v${ext.version}",
-                                color = Color.White,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = ext.description.ifBlank { ext.author.ifBlank { ext.id } },
-                                color = Color.White.copy(alpha = 0.65f),
-                                fontSize = 12.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IosSwitch(
-                                checked = ext.enabled,
-                                onCheckedChange = { vm.toggleExtensionEnabled(ext.id, it) }
-                            )
-                            Text(
-                                text = "Xóa",
-                                color = Color(0xFFFF8A8A),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color.White.copy(alpha = 0.12f))
-                                    .clickable { vm.removeExtension(ext.id) }
-                                    .padding(horizontal = 8.dp, vertical = 5.dp)
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -242,7 +142,7 @@ fun ExtensionsScreen(vm: PlayerViewModel) {
         if (results.isNotEmpty()) {
             item {
                 Text(
-                    text = "Kết quả tìm kiếm (chạm để phát)",
+                    text = "Kết quả (${results.size}) — chạm để phát",
                     color = Color.White.copy(alpha = 0.85f),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
@@ -291,38 +191,5 @@ fun ExtensionsScreen(vm: PlayerViewModel) {
         }
 
         item { Box(modifier = Modifier.padding(bottom = 170.dp)) }
-    }
-
-    if (showGitHubDialog) {
-        AlertDialog(
-            onDismissRequest = { showGitHubDialog = false },
-            title = { Text("Import từ GitHub") },
-            text = {
-                OutlinedTextField(
-                    value = repoInput,
-                    onValueChange = { repoInput = it },
-                    placeholder = { Text("owner/repo hoặc URL GitHub / registry.json") },
-                    singleLine = true
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (repoInput.isNotBlank()) {
-                            vm.importExtensionGitHub(repoInput)
-                            repoInput = ""
-                            showGitHubDialog = false
-                        }
-                    }
-                ) {
-                    Text("Import")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showGitHubDialog = false }) {
-                    Text("Hủy")
-                }
-            }
-        )
     }
 }

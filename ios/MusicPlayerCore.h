@@ -101,6 +101,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)applyEqPreset:(NSInteger)index;
 + (NSArray<NSString *> *)eqPresetNames;
 + (NSString *)eqBandLabel:(NSInteger)band count:(NSInteger)count;
++ (NSString *)backendName;
 
 // ----- Tiện ích tĩnh (thread-safe) -----
 + (nullable MPCTrackInfo *)probePath:(NSString *)path;       // đọc nhanh metadata, không mở decoder

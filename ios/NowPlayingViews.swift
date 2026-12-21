@@ -80,34 +80,18 @@ struct ArtworkStage: View {
     var body: some View {
         GeometryReader { geo in
             let full = min(geo.size.width, geo.size.height)
-            let art = full * 0.78
-            let radius = showSpectrum ? art * 0.08 : 0
-            let baseScale: CGFloat = coverZoom ? (isPlaying ? 1.0 : 0.88) : 1.0
+            let art = showSpectrum ? full * 0.78 : min(geo.size.width - 36, geo.size.height - 16)
+            let radius = showSpectrum ? art * 0.08 : 22
+            let baseScale: CGFloat = coverZoom ? (isPlaying ? 1.0 : 0.90) : 1.0
 
             ZStack {
                 if showCover {
-                    if showSpectrum {
-                        coverImage(art: art)
-                            .frame(width: art, height: art)
-                            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                                .strokeBorder(.white.opacity(0.14), lineWidth: 0.75))
-                            .drawingGroup()
-                            .shadow(color: .black.opacity(0.45), radius: 18, x: 0, y: 12)
-                    } else {
-                        // Phong cách ảnh 2: ảnh bìa tràn viền phía trên, mờ dần xuống nền ambient
-                        ZStack(alignment: .bottom) {
-                            coverImage(art: geo.size.width)
-                                .frame(width: geo.size.width, height: geo.size.height)
-                                .clipped()
-                            LinearGradient(
-                                colors: [.clear, Color.black.opacity(0.55)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                            .frame(height: 110)
-                        }
-                    }
+                    coverImage(art: art)
+                        .frame(width: art, height: art)
+                        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .strokeBorder(.white.opacity(0.14), lineWidth: 0.75))
+                        .shadow(color: .black.opacity(0.45), radius: 18, x: 0, y: 10)
                 } else if showSpectrum {
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
                         .fill(.white.opacity(0.06))
@@ -122,8 +106,8 @@ struct ArtworkStage: View {
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
-            .scaleEffect(baseScale + CGFloat(spectrum.bass) * 0.018)
-            .animation(.spring(response: 0.42, dampingFraction: 0.76), value: baseScale)
+            .scaleEffect(baseScale)
+            .animation(.spring(response: 0.42, dampingFraction: 0.78), value: baseScale)
         }
     }
 

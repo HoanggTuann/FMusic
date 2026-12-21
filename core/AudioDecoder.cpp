@@ -79,6 +79,8 @@ bool AudioDecoder::probe(const std::string& path, TrackInfo& out) {
 }
 
 // Khởi tạo decoder với sample rate đầu ra tuỳ chỉnh (mặc định 44100).
+const char* AudioDecoder::backendName() { return "FFmpeg"; }
+
 AudioDecoder::AudioDecoder(int outRate)
     : outRate_(outRate > 0 ? outRate : kOutRate) {
     avformat_network_init();

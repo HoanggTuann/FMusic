@@ -52,10 +52,12 @@ enum class Screen(val title: String) {
     NOW_PLAYING("Đang phát"),
     LYRICS("Lời"),
     QUEUE("Danh sách"),
+    SEARCH("Tìm kiếm"),
     EQUALIZER("EQ"),
-    EXTENSIONS("Tiện ích"),
     SETTINGS("Cài đặt")
 }
+
+private val DOCK_TABS = listOf(Screen.NOW_PLAYING, Screen.QUEUE, Screen.SEARCH, Screen.SETTINGS)
 
 @Composable
 fun MainScreen(vm: PlayerViewModel) {
@@ -103,8 +105,8 @@ fun MainScreen(vm: PlayerViewModel) {
                 }
                 Screen.LYRICS -> LyricsScreen(vm = vm)
                 Screen.QUEUE -> QueueScreen(vm = vm)
+                Screen.SEARCH -> ExtensionsScreen(vm = vm)
                 Screen.EQUALIZER -> EqualizerScreen(vm = vm)
-                Screen.EXTENSIONS -> ExtensionsScreen(vm = vm)
                 Screen.SETTINGS -> SettingsScreen(vm = vm)
             }
         }
@@ -269,7 +271,7 @@ private fun GlassTabBar(
             .padding(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Screen.values().forEach { tab ->
+        DOCK_TABS.forEach { tab ->
             val isSelected = tab == selected
             val contentColor by animateColorAsState(
                 targetValue = if (isSelected) Color.White else Color.White.copy(alpha = 0.55f),
@@ -296,12 +298,11 @@ private fun GlassTabBar(
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 when (tab) {
-                    Screen.NOW_PLAYING -> MusicNoteIcon(tint = contentColor, size = 19.dp)
-                    Screen.LYRICS -> QuoteBubbleIcon(tint = contentColor, size = 19.dp)
-                    Screen.QUEUE -> ListBulletIcon(tint = contentColor, size = 19.dp)
-                    Screen.EQUALIZER -> SlidersIcon(tint = contentColor, size = 19.dp)
-                    Screen.EXTENSIONS -> TrayArrowIcon(up = false, tint = contentColor, size = 19.dp)
-                    Screen.SETTINGS -> GearIcon(tint = contentColor, size = 19.dp)
+                    Screen.NOW_PLAYING -> MusicNoteIcon(tint = contentColor, size = 20.dp)
+                    Screen.QUEUE -> ListBulletIcon(tint = contentColor, size = 20.dp)
+                    Screen.SEARCH -> SearchIcon(tint = contentColor, size = 20.dp)
+                    Screen.SETTINGS -> GearIcon(tint = contentColor, size = 20.dp)
+                    else -> MusicNoteIcon(tint = contentColor, size = 20.dp)
                 }
                 Text(
                     text = tab.title,

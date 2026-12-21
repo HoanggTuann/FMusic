@@ -67,6 +67,7 @@ fun EqualizerScreen(vm: PlayerViewModel) {
     val eqBandCount by vm.eqBandCount.collectAsState()
     val eqGains by vm.eqGains.collectAsState()
     val userPresets by vm.userPresets.collectAsState()
+    val sampleRate by vm.sampleRate.collectAsState()
     val presets = vm.eqPresetNames
     val context = LocalContext.current
 
@@ -320,6 +321,19 @@ fun EqualizerScreen(vm: PlayerViewModel) {
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
         )
+
+        GlassCard {
+            Text(
+                text = "Tần số lấy mẫu (DAC output)",
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            IosSegmentedSampleRate(
+                selected = sampleRate,
+                onSelect = { vm.setSampleRate(it) }
+            )
+        }
     }
 
     if (showSaveDialog) {
