@@ -90,7 +90,7 @@ jobs:
           powershell -Command "Compress-Archive -Path windows/dist/* -DestinationPath installer-out/FMusic-Windows-Portable.zip -Force"
           mkdir -p windows/bass_sdk
           cd windows/bass_sdk
-          for pkg in bass24 bassflac24 bassopus24 bassalac24 basswv24 bassdsd24 basswasapi24; do
+          for pkg in bass24 bassflac24 bassopus24 bassalac24 basswv24 bassdsd24 basswasapi24 basswebm24; do
             curl -fsSL --retry 3 "https://www.un4seen.com/files/${pkg}.zip" -o "${pkg}.zip"
             unzip -oq "${pkg}.zip"
           done

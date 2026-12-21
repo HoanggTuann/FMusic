@@ -127,7 +127,7 @@ void ensureBassInitialized() {
             if (!LoadLibraryW(wasapiPath.c_str())) LoadLibraryW(L"basswasapi.dll");
         }
         const char* plugins[] = {
-            "bassflac.dll", "bassopus.dll", "bassalac.dll", "basswv.dll", "bassdsd.dll", "bass_aac.dll"
+            "bassflac.dll", "bassopus.dll", "bassalac.dll", "basswv.dll", "bassdsd.dll", "bass_aac.dll", "basswebm.dll"
         };
         for (const char* p : plugins) {
             std::wstring wp = utf8ToWide(dir + p);
@@ -138,7 +138,7 @@ void ensureBassInitialized() {
         }
 #elif defined(__ANDROID__)
         const char* plugins[] = {
-            "libbassflac.so", "libbassopus.so", "libbassalac.so", "libbasswv.so", "libbassdsd.so"
+            "libbassflac.so", "libbassopus.so", "libbassalac.so", "libbasswv.so", "libbassdsd.so", "libbasswebm.so"
         };
         for (const char* p : plugins) {
             BASS_PluginLoad(p, 0);

@@ -52,8 +52,8 @@ class MusicPlayerCore {
                 val url = URL(urlStr)
                 conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = method.ifBlank { "GET" }
-                    connectTimeout = timeoutMs.coerceIn(3000, 30000)
-                    readTimeout = timeoutMs.coerceIn(3000, 30000)
+                    connectTimeout = timeoutMs.coerceIn(3000, 120000)
+                    readTimeout = timeoutMs.coerceIn(3000, 120000)
                     instanceFollowRedirects = true
                     setRequestProperty("User-Agent", "FMusic/1.3 (Android)")
                     for (i in headerKeys.indices) {

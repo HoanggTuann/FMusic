@@ -2129,6 +2129,92 @@ ExtDownloadResult ExtensionHost::resolveDownload(const std::string& extId,
     JS_FreeValue(vm.ctx, hdrs);
     JS_FreeValue(vm.ctx, root);
     if (out.ok && out.url.empty()) out.ok = false;
+    if (!out.ok) return out;
+
+    // Tải trước stream trực tuyến về bộ nhớ đệm cục bộ để tránh lỗi BASS_StreamCreateURL / header / CORS / seeking
+    const bool isRemote = (out.url.rfind("http://", 0) == 0 || out.url.rfind("https://", 0) == 0);
+    if (isRemote && !storageRoot_.empty()) {
+        std::string cacheDir = joinPath(storageRoot_, "_stream_cache");
+        ensureDirRecursive(cacheDir);
+
+        std::string key = extId + "|" + (track.id.empty() ? out.url : track.id) + "|" + out.quality;
+        uint64_t h = 14695981039346656037ULL;
+        for (unsigned char c : key) {
+            h ^= c;
+            h *= 1099511628211ULL;
+        }
+        char hexBuf[32]{};
+        snprintf(hexBuf, sizeof(hexBuf), "%016llx", static_cast<unsigned long long>(h));
+        std::string baseName = std::string("tr_") + hexBuf;
+
+        static const char* kExts[] = { ".flac", ".m4a", ".webm", ".ogg", ".opus", ".mp3", ".wav" };
+        for (const char* ext : kExts) {
+            std::string cand = joinPath(cacheDir, baseName + ext);
+            if (fileExists(cand)) {
+                out.url = cand;
+                return out;
+            }
+        }
+
+        ExtHttpRequest dlReq;
+        dlReq.method = "GET";
+        dlReq.url = out.url;
+        dlReq.timeoutMs = 120000;
+        dlReq.headers = out.headers;
+        bool hasUa = false;
+        for (const auto& kv : dlReq.headers) {
+            std::string kl = kv.first;
+            for (char& ch : kl) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            if (kl == "user-agent") { hasUa = true; break; }
+        }
+        if (!hasUa) {
+            dlReq.headers.emplace_back("User-Agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36");
+        }
+
+        ExtHttpResponse resp = performHttp(dlReq);
+        if (!resp.ok() || resp.rawBytes.empty()) {
+            out.ok = false;
+            out.error = resp.error.empty()
+                ? ("Không tải được nhạc trực tuyến (HTTP " + std::to_string(resp.status) + ")")
+                : resp.error;
+            return out;
+        }
+
+        std::string ext = ".m4a";
+        const auto& b = resp.rawBytes;
+        if (b.size() >= 4 && b[0] == 'f' && b[1] == 'L' && b[2] == 'a' && b[3] == 'C') {
+            ext = ".flac";
+        } else if (b.size() >= 4 && b[0] == 'O' && b[1] == 'g' && b[2] == 'g' && b[3] == 'S') {
+            ext = ".ogg";
+        } else if (b.size() >= 4 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F') {
+            ext = ".wav";
+        } else if (b.size() >= 4 && b[0] == 0x1A && b[1] == 0x45 && b[2] == 0xDF && b[3] == 0xA3) {
+            ext = ".webm";
+        } else if ((b.size() >= 3 && b[0] == 'I' && b[1] == 'D' && b[2] == '3') ||
+                   (b.size() >= 2 && b[0] == 0xFF && (b[1] & 0xE0) == 0xE0)) {
+            ext = ".mp3";
+        } else if (b.size() >= 8 && b[4] == 'f' && b[5] == 't' && b[6] == 'y' && b[7] == 'p') {
+            ext = ".m4a";
+        } else {
+            std::string hint = out.mimeType + " " + resp.header("content-type");
+            for (char& ch : hint) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            if (hint.find("flac") != std::string::npos) ext = ".flac";
+            else if (hint.find("webm") != std::string::npos) ext = ".webm";
+            else if (hint.find("opus") != std::string::npos) ext = ".opus";
+            else if (hint.find("ogg") != std::string::npos) ext = ".ogg";
+            else if (hint.find("mpeg") != std::string::npos || hint.find("mp3") != std::string::npos) ext = ".mp3";
+            else if (hint.find("wav") != std::string::npos) ext = ".wav";
+        }
+
+        std::string localPath = joinPath(cacheDir, baseName + ext);
+        if (!writeFileBytes(localPath, b.data(), b.size())) {
+            out.ok = false;
+            out.error = "Không thể ghi tệp đệm âm thanh";
+            return out;
+        }
+        out.url = localPath;
+    }
     return out;
 }
 

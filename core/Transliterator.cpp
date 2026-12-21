@@ -1,7 +1,9 @@
 #include "Transliterator.h"
+#include "TransliteratorData.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <iterator>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -405,6 +407,24 @@ bool hasJapaneseKana(const std::string& utf8) {
     return false;
 }
 
+const char* lookupSortedReading(const TransliteratorData::CjkReading* arr, size_t count, uint32_t cp) {
+    auto it = std::lower_bound(
+        arr, arr + count, cp,
+        [](const TransliteratorData::CjkReading& e, uint32_t key) { return e.cp < key; });
+    if (it != arr + count && it->cp == cp) return it->reading;
+    return nullptr;
+}
+
+const char* lookupKanjiRomaji(uint32_t cp) {
+    return lookupSortedReading(TransliteratorData::kKanjiRomaji,
+                               std::size(TransliteratorData::kKanjiRomaji), cp);
+}
+
+const char* lookupHanziPinyin(uint32_t cp) {
+    return lookupSortedReading(TransliteratorData::kHanziPinyin,
+                               std::size(TransliteratorData::kHanziPinyin), cp);
+}
+
 std::string transliterateLine(const std::string& utf8, bool preferJapanese) {
     if (!hasNonLatinScript(utf8)) return {};
     const auto cps = decodeUtf8(utf8);
@@ -503,12 +523,18 @@ std::string transliterateLine(const std::string& utf8, bool preferJapanese) {
             }
             if (matched) continue;
 
-            // Thử fallback Pinyin hoặc giữ nguyên Kanji nếu chưa có trong từ điển offline
-            auto pit = pm.find(cp);
-            if (pit != pm.end()) {
+            // Tra bảng Kanji tiếng Nhật đầy đủ (Unihan), fallback Pinyin nếu cần
+            const char* reading = lookupKanjiRomaji(cp);
+            if (!reading) {
+                auto pit = pm.find(cp);
+                if (pit != pm.end()) reading = pit->second;
+            }
+            if (!reading) reading = lookupHanziPinyin(cp);
+            if (reading && reading[0] != '\0') {
                 pushSpace();
+                if (geminateNext) out.push_back(reading[0]);
                 geminateNext = false;
-                out += pit->second;
+                out += reading;
                 pushSpace();
             } else {
                 geminateNext = false;
@@ -518,13 +544,17 @@ std::string transliterateLine(const std::string& utf8, bool preferJapanese) {
             continue;
         }
 
-        // Chữ Hán (Trung) -> Pinyin
+        // Chữ Hán (Trung) -> Pinyin đầy đủ (Unihan)
         if (isCjk(cp)) {
             geminateNext = false;
+            const char* reading = nullptr;
             auto pit = pm.find(cp);
-            if (pit != pm.end()) {
+            if (pit != pm.end()) reading = pit->second;
+            if (!reading) reading = lookupHanziPinyin(cp);
+            if (!reading) reading = lookupKanjiRomaji(cp);
+            if (reading && reading[0] != '\0') {
                 pushSpace();
-                out += pit->second;
+                out += reading;
                 pushSpace();
             } else {
                 appendUtf8(out, cp);

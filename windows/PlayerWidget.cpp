@@ -2145,7 +2145,7 @@ void PlayerWidget::initExtensions() {
         HINTERNET hSession = WinHttpOpen(L"FMusic/1.3 (Windows)", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                          WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
         if (!hSession) { out.error = "WinHttpOpen failed"; return out; }
-        const int timeout = std::clamp(req.timeoutMs, 3000, 30000);
+        const int timeout = std::clamp(req.timeoutMs, 3000, 120000);
         WinHttpSetTimeouts(hSession, timeout, timeout, timeout, timeout);
 
         HINTERNET hConnect = WinHttpConnect(hSession, host.c_str(), port, 0);
