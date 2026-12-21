@@ -2197,7 +2197,13 @@ ExtDownloadResult ExtensionHost::resolveDownload(const std::string& extId,
         } else if (b.size() >= 8 && b[4] == 'f' && b[5] == 't' && b[6] == 'y' && b[7] == 'p') {
             ext = ".m4a";
         } else {
-            std::string hint = out.mimeType + " " + resp.header("content-type");
+            std::string contentType;
+            for (const auto& kv : resp.headers) {
+                std::string kl = kv.first;
+                for (char& ch : kl) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                if (kl == "content-type") { contentType = kv.second; break; }
+            }
+            std::string hint = out.mimeType + " " + contentType;
             for (char& ch : hint) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
             if (hint.find("flac") != std::string::npos) ext = ".flac";
             else if (hint.find("webm") != std::string::npos) ext = ".webm";
