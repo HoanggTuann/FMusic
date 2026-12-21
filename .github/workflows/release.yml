@@ -278,6 +278,14 @@ jobs:
           cp -f ios/bass_tmp/bass.h ios/Frameworks/bass_headers/bass.h
           rm -rf ios/Frameworks/bass.xcframework
           cp -R ios/bass_tmp/bass.xcframework ios/Frameworks/bass.xcframework
+          for plug in bassflac24-ios bassopus24-ios basswv24-ios bassdsd24-ios basswebm24-ios; do
+            curl -fsSL --retry 3 "https://www.un4seen.com/files/${plug}.zip" -o "ios/bass_tmp/${plug}.zip"
+            unzip -oq "ios/bass_tmp/${plug}.zip" -d ios/bass_tmp
+          done
+          for fw in bassflac bassopus basswv bassdsd basswebm; do
+            rm -rf "ios/Frameworks/${fw}.xcframework"
+            cp -R "ios/bass_tmp/${fw}.xcframework" "ios/Frameworks/${fw}.xcframework"
+          done
           rm -rf ios/bass_tmp
 
       - name: Generate Xcode Project

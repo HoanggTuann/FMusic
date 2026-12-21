@@ -143,6 +143,16 @@ void ensureBassInitialized() {
         for (const char* p : plugins) {
             BASS_PluginLoad(p, 0);
         }
+#elif defined(__APPLE__)
+        const char* plugins[] = {
+            "bassflac", "bassopus", "basswv", "bassdsd", "basswebm"
+        };
+        for (const char* p : plugins) {
+            if (!BASS_PluginLoad(p, 0)) {
+                std::string fwPath = std::string("Frameworks/") + p + ".framework/" + p;
+                BASS_PluginLoad(fwPath.c_str(), 0);
+            }
+        }
 #endif
     });
 }

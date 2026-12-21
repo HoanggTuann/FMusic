@@ -92,6 +92,16 @@ targets:
     dependencies:
       - framework: Frameworks/bass.xcframework
         embed: true
+      - framework: Frameworks/bassflac.xcframework
+        embed: true
+      - framework: Frameworks/bassopus.xcframework
+        embed: true
+      - framework: Frameworks/basswv.xcframework
+        embed: true
+      - framework: Frameworks/bassdsd.xcframework
+        embed: true
+      - framework: Frameworks/basswebm.xcframework
+        embed: true
       - sdk: libz.tbd
       - sdk: AudioToolbox.framework
       - sdk: Accelerate.framework

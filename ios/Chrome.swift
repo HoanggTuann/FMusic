@@ -129,12 +129,18 @@ struct ContentView: View {
     @AppStorage("coverZoom") private var coverZoom = true
 
     private var importTypes: [UTType] {
-        [
+        var types: [UTType] = [
             .audio,
             UTType(filenameExtension: "lrc") ?? .plainText,
             UTType(filenameExtension: "feq") ?? .json,
             UTType(filenameExtension: "spotiflac-ext") ?? .zip
         ]
+        for ext in ["opus", "ogg", "flac", "wv", "ape", "webm", "m4a", "mp3", "wav"] {
+            if let ut = UTType(filenameExtension: ext) {
+                types.append(ut)
+            }
+        }
+        return types
     }
 
     var body: some View {
