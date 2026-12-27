@@ -1206,19 +1206,26 @@ ExtensionHost::ExtensionHost(std::string storageRoot)
     if (!storageRoot_.empty()) ensureDirRecursive(storageRoot_);
 }
 
+static std::string trimCookieStr(std::string s) {
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n')) s.pop_back();
+    size_t p = 0;
+    while (p < s.size() && (s[p] == ' ' || s[p] == '\t' || s[p] == '\r' || s[p] == '\n')) ++p;
+    return s.substr(p);
+}
+
 void ExtensionHost::setStorageRoot(std::string storageRoot) {
     std::lock_guard<std::mutex> lock(mutex_);
     storageRoot_ = normalizePath(std::move(storageRoot));
     if (!storageRoot_.empty()) {
         ensureDirRecursive(storageRoot_);
         std::string saved = readFileString(joinPath(storageRoot_, "yt_cookie.txt"));
-        if (!saved.empty()) ytCookie_ = trimAscii(saved);
+        if (!saved.empty()) ytCookie_ = trimCookieStr(saved);
     }
 }
 
 void ExtensionHost::setYouTubeCookie(std::string cookie) {
     std::lock_guard<std::mutex> lock(mutex_);
-    ytCookie_ = trimAscii(std::move(cookie));
+    ytCookie_ = trimCookieStr(std::move(cookie));
     if (!storageRoot_.empty()) {
         ensureDirRecursive(storageRoot_);
         writeFileString(joinPath(storageRoot_, "yt_cookie.txt"), ytCookie_);
