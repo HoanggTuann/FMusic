@@ -1,0 +1,79 @@
+name: Build Windows BASS Installer
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-bass-installer:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2 UCRT64 (Qt6 + CMake)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-multimedia
+            unzip
+            curl
+
+      - name: Download BASS SDK & Plugins (Windows x64)
+        run: |
+          set -e
+          mkdir -p windows/bass_sdk
+          cd windows/bass_sdk
+          for pkg in bass24 bassflac24 bassopus24 bassalac24 basswv24 bassdsd24 basswasapi24 basswebm24; do
+            curl -fsSL --retry 3 "https://www.un4seen.com/files/${pkg}.zip" -o "${pkg}.zip"
+            unzip -oq "${pkg}.zip"
+          done
+
+      - name: Build FMusic BASS Edition
+        run: |
+          set -e
+          rm -rf windows/build-bass windows/dist-bass installer-out
+          cd windows
+          cmake -S . -B build-bass -G Ninja -DCMAKE_BUILD_TYPE=Release -DFMUSIC_USE_BASS=ON -DBASS_ROOT="$PWD/bass_sdk"
+          cmake --build build-bass
+          cd build-bass
+          windeployqt6 --no-translations FMusic.exe || true
+          copy_dll() { [ -e "./$(basename "$1")" ] || cp "$1" . ; return 0; }
+          for d in libstdc++-6.dll libgcc_s_seh-1.dll libwinpthread-1.dll; do copy_dll "/ucrt64/bin/$d"; done
+          cp -f ../bass_sdk/x64/*.dll . 2>/dev/null || true
+          for i in 1 2 3 4; do
+            for f in FMusic.exe $(find . -name '*.dll'); do
+              for dep in $(ldd "$f" 2>/dev/null | grep -i '/ucrt64/' | awk '{print $3}'); do
+                copy_dll "$dep"
+              done
+            done
+          done
+          mkdir -p ../dist-bass
+          cp -r FMusic.exe *.dll generic imageformats multimedia networkinformation platforms styles tls ../dist-bass/ 2>/dev/null || true
+
+      - name: Build BASS Inno Setup Installer
+        shell: cmd
+        run: |
+          choco install innosetup --no-progress -y
+          set "ISCC=C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if not exist "%ISCC%" set "ISCC=C:\Program Files\Inno Setup 6\ISCC.exe"
+          if not exist "%ISCC%" for /f "delims=" %%i in ('where iscc 2^>nul') do set "ISCC=%%i"
+          "%ISCC%" /DMyAppVersion=1.4.0 Installer\FMusic-BASS.iss
+
+      - name: Upload Windows BASS Setup Installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: FMusic-BASS-Setup-Installer
+          path: installer-out/FMusic-BASS-Setup-*.exe
+          if-no-files-found: error
