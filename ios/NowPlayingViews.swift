@@ -199,6 +199,7 @@ struct PlayerProgressBar: View {
     let position: Double
     let duration: Double
     var formatBadge: String = ""
+    var accent: Color = .white
     let onSeek: (Double) -> Void
     @State private var dragFraction: Double?
 
@@ -210,11 +211,11 @@ struct PlayerProgressBar: View {
             GeometryReader { geo in
                 let fillW = geo.size.width * CGFloat(frac)
                 ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.25))
+                    Capsule().fill(accent.opacity(0.24))
                         .frame(height: dragFraction == nil ? 3.5 : 5)
-                    Capsule().fill(.white.opacity(0.92))
+                    Capsule().fill(accent.opacity(0.95))
                         .frame(width: max(0, fillW), height: dragFraction == nil ? 3.5 : 5)
-                    Capsule().fill(.white)
+                    Capsule().fill(accent)
                         .frame(width: 3.5, height: dragFraction == nil ? 14 : 18)
                         .offset(x: max(0, min(geo.size.width - 3.5, fillW - 1.75)))
                 }

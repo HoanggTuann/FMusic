@@ -167,6 +167,8 @@ private object BackdropHelper {
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("fmusic_prefs", Context.MODE_PRIVATE)
+    private var shuffleOrder = mutableListOf<Int>()
+    private var shuffleCursor = 0
     private val core = MusicPlayerCore()
     private var coreHandle: Long = 0L
 
@@ -883,6 +885,23 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         updateMediaSessionState()
     }
 
+    private fun rebuildShuffleOrder(anchor: Int?) {
+        val count = _tracks.value.size
+        shuffleOrder.clear()
+        shuffleCursor = 0
+        if (count <= 0) return
+        val rest = (0 until count).toMutableList()
+        if (anchor != null && anchor in 0 until count) {
+            rest.remove(anchor)
+            rest.shuffle()
+            shuffleOrder.add(anchor)
+            shuffleOrder.addAll(rest)
+        } else {
+            rest.shuffle()
+            shuffleOrder.addAll(rest)
+        }
+    }
+
     fun next(automatic: Boolean = false) {
         val list = _tracks.value
         if (list.isEmpty()) return
@@ -896,11 +915,32 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val cur = _currentIndex.value
-        val nextIdx = when {
-            _shuffle.value && list.size > 1 -> (list.indices).filter { it != cur }.random()
-            cur + 1 < list.size -> cur + 1
-            _repeatMode.value == RepeatMode.ALL -> 0
-            else -> null
+        var nextIdx: Int? = null
+        if (_shuffle.value) {
+            if (list.size == 1) {
+                if (!automatic || _repeatMode.value == RepeatMode.ALL) nextIdx = 0
+            } else {
+                if (shuffleOrder.size != list.size) {
+                    rebuildShuffleOrder(if (cur in list.indices) cur else null)
+                }
+                if (shuffleCursor + 1 < shuffleOrder.size) {
+                    shuffleCursor += 1
+                    nextIdx = shuffleOrder[shuffleCursor]
+                } else if (!automatic || _repeatMode.value == RepeatMode.ALL) {
+                    rebuildShuffleOrder(null)
+                    if (shuffleOrder.size > 1 && shuffleOrder[0] == cur) {
+                        val tmp = shuffleOrder[0]
+                        shuffleOrder[0] = shuffleOrder[1]
+                        shuffleOrder[1] = tmp
+                    }
+                    shuffleCursor = 0
+                    nextIdx = shuffleOrder[0]
+                }
+            }
+        } else if (cur + 1 < list.size) {
+            nextIdx = cur + 1
+        } else if (_repeatMode.value == RepeatMode.ALL) {
+            nextIdx = 0
         }
         if (nextIdx != null) {
             loadTrack(nextIdx, autoplay = true)
@@ -916,10 +956,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun previous() {
         val pos = core.getPosition(coreHandle)
-        if (pos > 3.0 || _currentIndex.value <= 0) {
+        if (pos > 3.0) {
             seek(0.0)
-        } else {
+        } else if (_shuffle.value && shuffleCursor > 0 && (shuffleCursor - 1) in shuffleOrder.indices) {
+            shuffleCursor -= 1
+            loadTrack(shuffleOrder[shuffleCursor], autoplay = true)
+        } else if (_currentIndex.value > 0) {
             loadTrack(_currentIndex.value - 1, autoplay = true)
+        } else {
+            seek(0.0)
         }
     }
 
@@ -933,6 +978,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleShuffle() {
         val next = !_shuffle.value
         _shuffle.value = next
+        if (next) {
+            rebuildShuffleOrder(if (_currentIndex.value in _tracks.value.indices) _currentIndex.value else null)
+        }
         prefs.edit().putBoolean("shuffle", next).apply()
     }
 

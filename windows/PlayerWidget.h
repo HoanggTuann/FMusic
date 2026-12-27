@@ -201,6 +201,9 @@ private:
     int index_ = -1, probeCursor_ = 0;
     bool shuffle_ = false;
     int repeat_ = 0;                   // 0 tắt, 1 lặp danh sách, 2 lặp 1 bài
+    QVector<int> shuffleOrder_;
+    int shuffleCursor_ = 0;
+    void rebuildShuffleOrder(int anchor = -1);
 
     // TASK 4: đường dẫn playlist gần nhất
     QString lastPlaylistPath_;
@@ -242,7 +245,7 @@ private:
     int accentPalette_ = 0;
     double setLyricOffsetMs_ = 0.0, volume_ = 1.0;
     int setDrag_ = -1;
-    QRectF paletteRects_[6];
+    QRectF paletteRects_[10];
     QRectF extYtChipRect_, extExtChipRect_;
     QColor accentColor() const;
     void applyWindowTheme();

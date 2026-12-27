@@ -109,12 +109,16 @@ final class PlayerViewModel: NSObject, ObservableObject {
     static let paletteColors: [Color] = [
         Color(red: 0.20, green: 0.78, blue: 0.35), // Emerald
         Color(red: 0.04, green: 0.52, blue: 1.00), // Ocean
+        Color(red: 0.20, green: 0.68, blue: 0.90), // Cyan
+        Color(red: 0.37, green: 0.36, blue: 0.90), // Indigo
         Color(red: 0.69, green: 0.32, blue: 0.87), // Violet
-        Color(red: 1.00, green: 0.62, blue: 0.04), // Sunset
         Color(red: 1.00, green: 0.22, blue: 0.37), // Rose
-        Color(red: 1.00, green: 0.27, blue: 0.23)  // Crimson
+        Color(red: 1.00, green: 0.27, blue: 0.23), // Crimson
+        Color(red: 1.00, green: 0.42, blue: 0.29), // Coral
+        Color(red: 1.00, green: 0.62, blue: 0.04), // Sunset
+        Color(red: 0.00, green: 0.78, blue: 0.75)  // Mint
     ]
-    static let paletteNames: [String] = ["Xanh ngọc", "Xanh dương", "Tím", "Cam", "Hồng", "Đỏ"]
+    static let paletteNames: [String] = ["Ngọc", "Dương", "Lam", "Chàm", "Tím", "Hồng", "Đỏ", "San hô", "Cam", "Bạc hà"]
     var accentColor: Color {
         let idx = (accentPalette >= 0 && accentPalette < Self.paletteColors.count) ? accentPalette : 0
         return Self.paletteColors[idx]
@@ -131,6 +135,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
     private var hasHandledEnd = false
     private var lastSavedTickSec: Double = -10
     private var didAttemptResume = false
+    private var shuffleOrder: [Int] = []
+    private var shuffleCursor: Int = 0
 
     override init() {
         super.init()
@@ -826,6 +832,24 @@ final class PlayerViewModel: NSObject, ObservableObject {
     func play()  { if !isPlaying { togglePlay() } }
     func pause() { if isPlaying { togglePlay() } }
 
+    private func rebuildShuffleOrder(anchor: Int?) {
+        guard !tracks.isEmpty else {
+            shuffleOrder = []
+            shuffleCursor = 0
+            return
+        }
+        var rest = Array(0..<tracks.count)
+        if let a = anchor, tracks.indices.contains(a) {
+            rest.removeAll { $0 == a }
+            rest.shuffle()
+            shuffleOrder = [a] + rest
+        } else {
+            rest.shuffle()
+            shuffleOrder = rest
+        }
+        shuffleCursor = 0
+    }
+
     func next(automatic: Bool = false) {
         guard !tracks.isEmpty else { return }
         if automatic && repeatMode == .one {                         // lặp 1 bài
@@ -834,8 +858,26 @@ final class PlayerViewModel: NSObject, ObservableObject {
             return
         }
         var target: Int?
-        if shuffle && tracks.count > 1 {
-            repeat { target = Int.random(in: 0..<tracks.count) } while target == currentIndex
+        if shuffle {
+            if tracks.count == 1 {
+                if !automatic || repeatMode == .all { target = 0 }
+            } else {
+                if shuffleOrder.count != tracks.count {
+                    rebuildShuffleOrder(anchor: tracks.indices.contains(currentIndex) ? currentIndex : nil)
+                }
+                if shuffleCursor + 1 < shuffleOrder.count {
+                    shuffleCursor += 1
+                    target = shuffleOrder[shuffleCursor]
+                } else if !automatic || repeatMode == .all {
+                    let prevTrack = currentIndex
+                    rebuildShuffleOrder(anchor: nil)
+                    if shuffleOrder.count > 1 && shuffleOrder[0] == prevTrack {
+                        shuffleOrder.swapAt(0, 1)
+                    }
+                    shuffleCursor = 0
+                    target = shuffleOrder[0]
+                }
+            }
         } else if currentIndex + 1 < tracks.count {
             target = currentIndex + 1
         } else if repeatMode == .all {
@@ -846,12 +888,23 @@ final class PlayerViewModel: NSObject, ObservableObject {
     }
 
     func previous() {
-        if core.position > 3 || currentIndex <= 0 { core.seekToSeconds(0); updateNowPlaying() }
-        else { loadTrack(currentIndex - 1, autoplay: true) }
+        if core.position > 3 {
+            core.seekToSeconds(0); updateNowPlaying()
+        } else if shuffle && shuffleCursor > 0 && shuffleOrder.indices.contains(shuffleCursor - 1) {
+            shuffleCursor -= 1
+            loadTrack(shuffleOrder[shuffleCursor], autoplay: true)
+        } else if currentIndex > 0 {
+            loadTrack(currentIndex - 1, autoplay: true)
+        } else {
+            core.seekToSeconds(0); updateNowPlaying()
+        }
     }
 
     func toggleShuffle() {
         shuffle.toggle()
+        if shuffle {
+            rebuildShuffleOrder(anchor: tracks.indices.contains(currentIndex) ? currentIndex : nil)
+        }
         UserDefaults.standard.set(shuffle, forKey: "shuffle")
     }
 

@@ -698,13 +698,47 @@ void PlayerWidget::setCover(const QImage& src) {
     bgFade_ = bgPrev_.isNull() ? 1.f : 0.f;
 }
 
+void PlayerWidget::rebuildShuffleOrder(int anchor) {
+    shuffleOrder_.clear();
+    shuffleCursor_ = 0;
+    const int n = playlist_.size();
+    if (n <= 0) return;
+    QVector<int> rest;
+    rest.reserve(n);
+    for (int i = 0; i < n; ++i) {
+        if (i != anchor) rest.append(i);
+    }
+    for (int i = rest.size() - 1; i > 0; --i) {
+        const int j = int(QRandomGenerator::global()->bounded(i + 1));
+        rest.swapItemsAt(i, j);
+    }
+    if (anchor >= 0 && anchor < n) shuffleOrder_.append(anchor);
+    shuffleOrder_.append(rest);
+}
+
 void PlayerWidget::next(bool automatic) {
     if (playlist_.isEmpty()) return;
     if (automatic && repeat_ == 2) { player_.seek(0); player_.play(); return; }       // lặp 1 bài
     const int n = playlist_.size();
     int target = -1;
-    if (shuffle_ && n > 1) {
-        do { target = int(QRandomGenerator::global()->bounded(n)); } while (target == index_);
+    if (shuffle_) {
+        if (n == 1) {
+            if (!automatic || repeat_ == 1) target = 0;
+        } else {
+            if (shuffleOrder_.size() != n) rebuildShuffleOrder(index_);
+            if (shuffleCursor_ + 1 < shuffleOrder_.size()) {
+                shuffleCursor_ += 1;
+                target = shuffleOrder_[shuffleCursor_];
+            } else if (!automatic || repeat_ == 1) {
+                const int prevIdx = index_;
+                rebuildShuffleOrder(-1);
+                if (shuffleOrder_.size() > 1 && shuffleOrder_[0] == prevIdx) {
+                    shuffleOrder_.swapItemsAt(0, 1);
+                }
+                shuffleCursor_ = 0;
+                target = shuffleOrder_[0];
+            }
+        }
     } else if (index_ + 1 < n) {
         target = index_ + 1;
     } else if (repeat_ == 1) {
@@ -715,8 +749,16 @@ void PlayerWidget::next(bool automatic) {
 }
 
 void PlayerWidget::prev() {
-    if (player_.position() > 3.0 || index_ <= 0) player_.seek(0);
-    else loadIndex(index_ - 1, true);
+    if (player_.position() > 3.0) {
+        player_.seek(0);
+    } else if (shuffle_ && shuffleCursor_ > 0 && shuffleCursor_ - 1 < shuffleOrder_.size()) {
+        shuffleCursor_ -= 1;
+        loadIndex(shuffleOrder_[shuffleCursor_], true);
+    } else if (index_ > 0) {
+        loadIndex(index_ - 1, true);
+    } else {
+        player_.seek(0);
+    }
 }
 
 void PlayerWidget::togglePlay() {
@@ -1001,7 +1043,7 @@ void PlayerWidget::handlePanelPress(const QPointF& pt, Qt::MouseButton b) {
     }
     case Panel::Settings: {
         if (b != Qt::LeftButton) break;
-        for (int p = 0; p < 6; ++p) {
+        for (int p = 0; p < 10; ++p) {
             if (paletteRects_[p].contains(pt)) {
                 accentPalette_ = p;
                 saveSettings();
@@ -1050,7 +1092,7 @@ void PlayerWidget::mousePressEvent(QMouseEvent* e) {
     if (prevRect_.contains(pt)) { prev(); return; }
     if (nextRect_.contains(pt)) { next(false); return; }
     if (playRect_.contains(pt)) { togglePlay(); return; }
-    if (shufRect_.contains(pt)) { shuffle_ = !shuffle_; saveSettings(); return; }
+    if (shufRect_.contains(pt)) { shuffle_ = !shuffle_; if (shuffle_) rebuildShuffleOrder(index_); saveSettings(); return; }
     if (repRect_.contains(pt))  { repeat_ = (repeat_ + 1) % 3; saveSettings(); return; }
     if (progRect_.adjusted(-8, -14, 8, 14).contains(pt) && player_.duration() > 0) {
         dragging_ = true;
@@ -1511,7 +1553,9 @@ void PlayerWidget::drawProgress(QPainter& p) {
     QRectF fill = track;
     fill.setWidth(std::max(h, track.width() * frac));
     if (frac > 0) {
-        p.setBrush(QColor(255, 255, 255, 220));
+        QColor acc = accentColor();
+        acc.setAlpha(235);
+        p.setBrush(acc);
         p.drawRoundedRect(fill, h / 2, h / 2);
     }
     QFont f("Segoe UI");
@@ -1562,7 +1606,7 @@ void PlayerWidget::drawControls(QPainter& p) {
         QFont f("Segoe UI Symbol");
         f.setPixelSize(24);
         p.setFont(f);
-        p.setPen(QColor(255, 255, 255, on ? 255 : 105));
+        p.setPen(on ? accentColor() : QColor(255, 255, 255, 105));
         p.drawText(r, Qt::AlignCenter, g);
         if (!badge.isEmpty()) {
             p.setFont(uiFont(11, true));
@@ -1570,7 +1614,7 @@ void PlayerWidget::drawControls(QPainter& p) {
         }
         if (on) {
             p.setPen(Qt::NoPen);
-            p.setBrush(QColor(255, 255, 255, 230));
+            p.setBrush(accentColor());
             p.drawEllipse(QPointF(r.center().x(), r.bottom() + 2), 2.2, 2.2);
             p.setBrush(Qt::NoBrush);
         }
@@ -1581,7 +1625,11 @@ void PlayerWidget::drawControls(QPainter& p) {
 
 // v1.1: Thứ tự Sidebar chuẩn: [Đang phát] -> [Lời] -> [Danh sách] -> [EQ] -> [Cài đặt]
 void PlayerWidget::drawSidebar(QPainter& p) {
+    QColor acc = accentColor();
+    QColor barTint = acc;
+    barTint.setAlpha(24);
     p.fillRect(QRectF(0, 0, kSidebarW, height()), QColor(0, 0, 0, 95));
+    p.fillRect(QRectF(0, 0, kSidebarW, height()), barTint);
     p.setPen(QPen(QColor(255, 255, 255, 24), 1));
     p.drawLine(QPointF(kSidebarW - 0.5, 0), QPointF(kSidebarW - 0.5, height()));
 
@@ -1598,12 +1646,15 @@ void PlayerWidget::drawSidebar(QPainter& p) {
         const QRectF r = navRects_[k];
         const bool on = panel_ == navPanels[k];
         if (on) {
+            QColor pill = acc;
+            pill.setAlpha(68);
             p.setPen(Qt::NoPen);
-            p.setBrush(QColor(255, 255, 255, 40));
+            p.setBrush(pill);
             p.drawRoundedRect(r, 14, 14);
             p.setBrush(Qt::NoBrush);
         }
-        const QColor col(255, 255, 255, on ? 255 : 150);
+        QColor col = acc;
+        col.setAlpha(on ? 255 : 155);
         const QPointF c(r.center().x(), r.top() + 20);
         p.setBrush(Qt::NoBrush);
         p.setPen(QPen(col, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
@@ -1665,9 +1716,15 @@ void PlayerWidget::drawPanel(QPainter& p) {
     if (panelAnim_ <= 0.005f) return;
     p.save();
     p.setOpacity(panelAnim_);
-    // Nền kính mờ của panel
-    p.setPen(QPen(QColor(255, 255, 255, 30), 1));
-    p.setBrush(QColor(18, 18, 24, 215));
+    // Nền kính mờ của panel + phối màu nhạt
+    QColor panelBase = lightMode_ ? QColor(248, 250, 253, 230) : QColor(18, 18, 24, 215);
+    QColor panelTint = accentColor();
+    panelTint.setAlpha(lightMode_ ? 24 : 28);
+    p.setPen(QPen(lightMode_ ? QColor(0, 0, 0, 26) : QColor(255, 255, 255, 30), 1));
+    p.setBrush(panelBase);
+    p.drawRoundedRect(panelRect_, 18, 18);
+    p.setPen(Qt::NoPen);
+    p.setBrush(panelTint);
     p.drawRoundedRect(panelRect_, 18, 18);
 
     switch (shownPanel_) {
@@ -1985,7 +2042,7 @@ void PlayerWidget::loadSettings(bool restoreQueue) {
     QSettings s("FMusic", "Player");
     if (!restoreQueue) {
         lightMode_ = s.value("ui/lightMode", false).toBool();
-        accentPalette_ = std::clamp(s.value("ui/accentPalette", 0).toInt(), 0, 5);
+        accentPalette_ = std::clamp(s.value("ui/accentPalette", 0).toInt(), 0, 9);
         resumeOnLaunch_ = s.value("playback/resumeOnLaunch", true).toBool();
         ytDirectEnabled_ = s.value("ext/ytDirectEnabled", true).toBool();
         extSearchEnabled_ = s.value("ext/searchEnabled", true).toBool();
@@ -2059,15 +2116,19 @@ void PlayerWidget::saveSettings() {
 }
 
 QColor PlayerWidget::accentColor() const {
-    static const QColor kPalettes[6] = {
+    static const QColor kPalettes[10] = {
         QColor(52, 199, 89),   // Emerald
         QColor(10, 132, 255),  // Ocean
+        QColor(50, 173, 230),  // Cyan
+        QColor(94, 92, 230),   // Indigo
         QColor(175, 82, 222),  // Violet
-        QColor(255, 159, 10),  // Sunset
         QColor(255, 55, 95),   // Rose
-        QColor(255, 69, 58)    // Crimson
+        QColor(255, 69, 58),   // Crimson
+        QColor(255, 107, 74),  // Coral
+        QColor(255, 159, 10),  // Sunset
+        QColor(0, 199, 190)    // Mint
     };
-    return kPalettes[std::clamp(accentPalette_, 0, 5)];
+    return kPalettes[std::clamp(accentPalette_, 0, 9)];
 }
 
 void PlayerWidget::applyWindowTheme() {
@@ -2154,12 +2215,12 @@ void PlayerWidget::drawSettings(QPainter& p) {
 
     r = settingsRow(1);
     label(r, QStringLiteral("Phối màu"), QString());
-    static const QColor kPalCols[6] = {
-        QColor(52, 199, 89), QColor(10, 132, 255), QColor(175, 82, 222),
-        QColor(255, 159, 10), QColor(255, 55, 95), QColor(255, 69, 58)
+    static const QColor kPalCols[10] = {
+        QColor(52, 199, 89), QColor(10, 132, 255), QColor(50, 173, 230), QColor(94, 92, 230), QColor(175, 82, 222),
+        QColor(255, 55, 95), QColor(255, 69, 58), QColor(255, 107, 74), QColor(255, 159, 10), QColor(0, 199, 190)
     };
-    for (int k = 0; k < 6; ++k) {
-        paletteRects_[k] = QRectF(r.right() - (6 - k) * 28.0 + 4.0, r.center().y() - 10, 20, 20);
+    for (int k = 0; k < 10; ++k) {
+        paletteRects_[k] = QRectF(r.right() - (10 - k) * 22.0 + 2.0, r.center().y() - 9, 18, 18);
         p.setPen(accentPalette_ == k ? QPen(fg, 2) : Qt::NoPen);
         p.setBrush(kPalCols[k]);
         p.drawEllipse(paletteRects_[k]);

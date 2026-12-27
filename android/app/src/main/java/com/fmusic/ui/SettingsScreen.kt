@@ -108,23 +108,26 @@ fun SettingsScreen(vm: PlayerViewModel) {
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Phối màu giao diện", color = theme.textPrimary, fontSize = 15.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FMusicPalettes.forEachIndexed { idx, col ->
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(col)
-                                .clickable { vm.setAccentPalette(idx) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (accentPalette == idx) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.White)
-                                )
+                FMusicPalettes.chunked(5).forEachIndexed { rowIdx, rowColors ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        rowColors.forEachIndexed { colIdx, col ->
+                            val idx = rowIdx * 5 + colIdx
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(col)
+                                    .clickable { vm.setAccentPalette(idx) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (accentPalette == idx) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White)
+                                    )
+                                }
                             }
                         }
                     }

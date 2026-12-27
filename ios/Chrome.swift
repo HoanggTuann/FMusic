@@ -51,24 +51,26 @@ enum AppTab: Int, CaseIterable {
 
 struct GlassTabBar: View {
     @Binding var tab: AppTab
+    var accent: Color = .green
     @Namespace private var ns
 
     var body: some View {
         HStack(spacing: 0) {
             ForEach(AppTab.dockTabs, id: \.self) { t in
+                let isSelected = (tab == t)
                 Button {
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { tab = t }
                 } label: {
                     VStack(spacing: 3) {
-                        Image(systemName: t.symbol).font(.system(size: 20, weight: .semibold))
-                        Text(t.title).font(.system(size: 10, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                        Image(systemName: t.symbol).font(.system(size: 20, weight: isSelected ? .bold : .semibold))
+                        Text(t.title).font(.system(size: 10, weight: isSelected ? .bold : .semibold)).lineLimit(1).minimumScaleFactor(0.75)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
-                    .foregroundStyle(tab == t ? Color.white : Color.white.opacity(0.55))
+                    .foregroundStyle(isSelected ? accent : accent.opacity(0.58))
                     .background {
-                        if tab == t {
-                            Capsule().fill(Color.white.opacity(0.18)).matchedGeometryEffect(id: "selection", in: ns)
+                        if isSelected {
+                            Capsule().fill(accent.opacity(0.24)).matchedGeometryEffect(id: "selection", in: ns)
                         }
                     }
                 }
@@ -76,6 +78,7 @@ struct GlassTabBar: View {
             }
         }
         .padding(6)
+        .background(accent.opacity(0.10), in: Capsule())
         .glassBackground(in: Capsule(), interactive: true)
         .padding(.horizontal, 16)
     }
@@ -167,7 +170,7 @@ struct ContentView: View {
                 if tab != .nowPlaying && !vm.tracks.isEmpty {
                     MiniPlayer(vm: vm) { withAnimation { tab = .nowPlaying } }
                 }
-                GlassTabBar(tab: $tab)
+                GlassTabBar(tab: $tab, accent: vm.accentColor)
             }
             .padding(.bottom, 4)
         }
@@ -206,7 +209,7 @@ struct ContentView: View {
                     Text(vm.title).font(.system(size: 23, weight: .heavy)).lineLimit(1)
                     Text(vm.artist).font(.system(size: 16, weight: .medium)).opacity(0.72).lineLimit(1)
                 }
-                PlayerProgressBar(position: vm.position, duration: vm.duration, formatBadge: vm.audioFormatBadge) {
+                PlayerProgressBar(position: vm.position, duration: vm.duration, formatBadge: vm.audioFormatBadge, accent: vm.accentColor) {
                     vm.seek($0)
                 }
                 controls
@@ -229,9 +232,9 @@ struct ContentView: View {
                 Button { vm.togglePlay() } label: {
                     Image(systemName: vm.isPlaying ? "pause.fill" : "play.fill")
                         .font(.system(size: 26))
-                        .foregroundStyle(Color(red: 0.1, green: 0.08, blue: 0.13))
+                        .foregroundStyle(Color.white)
                         .frame(maxWidth: .infinity).frame(height: 62)
-                        .background(Color.white.opacity(0.92), in: Capsule())
+                        .background(vm.accentColor.opacity(0.92), in: Capsule())
                 }
                 Button { vm.next() } label: {
                     Image(systemName: "forward.fill")
@@ -254,15 +257,15 @@ struct ContentView: View {
                         Image(systemName: "shuffle")
                             .font(.system(size: 17, weight: .semibold))
                             .frame(width: 42, height: 34)
-                            .background(vm.shuffle ? Color.white.opacity(0.24) : Color.clear, in: Capsule())
-                            .opacity(vm.shuffle ? 1 : 0.6)
+                            .background(vm.shuffle ? vm.accentColor.opacity(0.32) : Color.clear, in: Capsule())
+                            .foregroundStyle(vm.shuffle ? vm.accentColor : Color.primary.opacity(0.6))
                     }
                     Button { vm.cycleRepeat() } label: {
                         Image(systemName: vm.repeatMode == .one ? "repeat.1" : "repeat")
                             .font(.system(size: 17, weight: .semibold))
                             .frame(width: 42, height: 34)
-                            .background(vm.repeatMode != .off ? Color.white.opacity(0.24) : Color.clear, in: Capsule())
-                            .opacity(vm.repeatMode == .off ? 0.6 : 1)
+                            .background(vm.repeatMode != .off ? vm.accentColor.opacity(0.32) : Color.clear, in: Capsule())
+                            .foregroundStyle(vm.repeatMode == .off ? Color.primary.opacity(0.6) : vm.accentColor)
                     }
                 }
                 .padding(4)
@@ -307,7 +310,7 @@ struct SettingsView: View {
                     Divider().opacity(0.3)
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Phối màu giao diện").font(.system(size: 14, weight: .semibold))
-                        HStack(spacing: 12) {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5), spacing: 10) {
                             ForEach(0..<PlayerViewModel.paletteColors.count, id: \.self) { idx in
                                 Button {
                                     vm.setAccentPalette(idx)
@@ -446,6 +449,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 12, content: content)
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background(vm.accentColor.opacity(vm.lightMode ? 0.11 : 0.13), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .glassBackground(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }

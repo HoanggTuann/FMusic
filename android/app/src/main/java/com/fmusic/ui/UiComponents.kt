@@ -47,10 +47,14 @@ val IosRed = Color(0xFFFF453A)
 val FMusicPalettes = listOf(
     Color(0xFF34C759), // Emerald
     Color(0xFF0A84FF), // Ocean
+    Color(0xFF32ADE6), // Cyan
+    Color(0xFF5E5CE6), // Indigo
     Color(0xFFAF52DE), // Violet
-    Color(0xFFFF9F0A), // Sunset
     Color(0xFFFF375F), // Rose
-    Color(0xFFFF453A)  // Crimson
+    Color(0xFFFF453A), // Crimson
+    Color(0xFFFF6B4A), // Coral
+    Color(0xFFFF9F0A), // Sunset
+    Color(0xFF00C7BE)  // Mint
 )
 
 data class FMusicThemeData(
@@ -77,6 +81,7 @@ fun Modifier.iosGlass(
     return this
         .clip(shape)
         .background(baseFill)
+        .background(theme.accent.copy(alpha = if (theme.isDark) 0.11f else 0.09f))
         .background(
             Brush.verticalGradient(
                 listOf(

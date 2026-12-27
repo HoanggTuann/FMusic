@@ -271,6 +271,7 @@ private fun GlassTabBar(
     selected: Screen,
     onSelect: (Screen) -> Unit
 ) {
+    val theme = LocalFMusicTheme.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -283,12 +284,12 @@ private fun GlassTabBar(
         DOCK_TABS.forEach { tab ->
             val isSelected = tab == selected
             val contentColor by animateColorAsState(
-                targetValue = if (isSelected) Color.White else Color.White.copy(alpha = 0.55f),
+                targetValue = if (isSelected) theme.accent else theme.accent.copy(alpha = 0.58f),
                 animationSpec = tween(200),
                 label = "tabTint"
             )
             val pillBg by animateColorAsState(
-                targetValue = if (isSelected) Color.White.copy(alpha = 0.18f) else Color.Transparent,
+                targetValue = if (isSelected) theme.accent.copy(alpha = 0.24f) else Color.Transparent,
                 animationSpec = tween(220),
                 label = "tabPill"
             )
