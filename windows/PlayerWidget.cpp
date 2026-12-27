@@ -2055,7 +2055,7 @@ void PlayerWidget::saveSettings() {
     s.setValue("playlist/paths", paths);
     s.setValue("playlist/currentIndex", index_);
     s.setValue("playlist/positionSec", player_.position());
-    s.setValue("playlist/wasPlaying", player_.isPlaying());
+    s.setValue("playlist/wasPlaying", player_.playing());
 }
 
 QColor PlayerWidget::accentColor() const {
