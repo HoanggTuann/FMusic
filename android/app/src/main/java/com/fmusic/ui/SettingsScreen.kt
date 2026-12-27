@@ -1,7 +1,12 @@
 package com.fmusic.ui
 
+import android.webkit.CookieManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -65,10 +70,12 @@ fun SettingsScreen(vm: PlayerViewModel) {
     val resumeOnLaunch by vm.resumeOnLaunch.collectAsState()
     val extSearchEnabled by vm.extSearchEnabled.collectAsState()
     val ytDirectEnabled by vm.ytMusicDirectEnabled.collectAsState()
+    val hasYtAuth by vm.hasYouTubeAuth.collectAsState()
     val theme = LocalFMusicTheme.current
 
     var showAddMenu by remember { mutableStateOf(false) }
     var showGitHubDialog by remember { mutableStateOf(false) }
+    var showYtAuthDialog by remember { mutableStateOf(false) }
     var repoInput by remember { mutableStateOf("") }
 
     val extFileLauncher = rememberLauncherForActivityResult(
@@ -154,6 +161,51 @@ fun SettingsScreen(vm: PlayerViewModel) {
             ) {
                 Text("Nghe trực tiếp YouTube Music (kbps cao nhất)", color = theme.textPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f))
                 IosSwitch(checked = ytDirectEnabled, onCheckedChange = { vm.setYtMusicDirectEnabled(it) })
+            }
+
+            HorizontalDivider(color = theme.border.copy(alpha = 0.14f), thickness = 0.5.dp)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Xác thực YouTube Music", color = theme.textPrimary, fontSize = 15.sp)
+                    Text(
+                        if (hasYtAuth) "Đã lưu phiên xác thực" else "Xác minh không phải bot / đăng nhập",
+                        color = theme.textSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (hasYtAuth) {
+                        Text(
+                            "Xoá",
+                            color = IosRed,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { vm.setYouTubeCookie("") }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(theme.accent.copy(alpha = 0.24f))
+                            .clickable { showYtAuthDialog = true }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            if (hasYtAuth) "Cập nhật" else "Xác thực",
+                            color = theme.textPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
 
             HorizontalDivider(color = theme.border.copy(alpha = 0.14f), thickness = 0.5.dp)
@@ -432,6 +484,57 @@ fun SettingsScreen(vm: PlayerViewModel) {
                 TextButton(onClick = { showGitHubDialog = false }) { Text("Huỷ") }
             }
         )
+    }
+
+    if (showYtAuthDialog) {
+        Dialog(onDismissRequest = { showYtAuthDialog = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(520.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xFF181A20))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Xác thực YouTube Music", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { showYtAuthDialog = false }) { Text("Đóng") }
+                        TextButton(onClick = {
+                            val cm = CookieManager.getInstance()
+                            cm.flush()
+                            val ck = listOfNotNull(
+                                cm.getCookie("https://music.youtube.com"),
+                                cm.getCookie("https://www.youtube.com")
+                            ).filter { it.isNotBlank() }.joinToString("; ")
+                            if (ck.isNotBlank()) vm.setYouTubeCookie(ck)
+                            showYtAuthDialog = false
+                        }) { Text("Lưu phiên") }
+                    }
+                }
+                AndroidView(
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            CookieManager.getInstance().setAcceptCookie(true)
+                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                            webViewClient = WebViewClient()
+                            loadUrl("https://music.youtube.com")
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                )
+            }
+        }
     }
 }
 

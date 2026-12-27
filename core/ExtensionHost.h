@@ -86,6 +86,8 @@ public:
     const std::string& storageRoot() const { return storageRoot_; }
 
     void setHttpCallback(ExtHttpCallback cb);
+    void setYouTubeCookie(std::string cookie);
+    std::string youtubeCookie() const;
 
     std::vector<ExtensionInfo> listExtensions() const;
     bool setEnabled(const std::string& extId, bool enabled);
@@ -144,6 +146,7 @@ private:
                             std::string& errorOut) const;
 
     std::string storageRoot_;
+    std::string ytCookie_;
     ExtHttpCallback httpCb_;
     mutable std::mutex mutex_;
 };

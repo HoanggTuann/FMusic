@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import WebKit
 
 // MARK: - Liquid Glass
 extension View {
@@ -294,6 +295,7 @@ struct SettingsView: View {
     @AppStorage("lyricOffsetMs") private var lyricOffset = 0.0
     @State private var showExtImporter = false
     @State private var showGitHubAlert = false
+    @State private var showYtAuthSheet = false
     @State private var repoInput = ""
 
     private var extTypes: [UTType] {
@@ -330,6 +332,24 @@ struct SettingsView: View {
                     Toggle("Phát tiếp từ lúc đóng app", isOn: Binding(get: { vm.resumeOnLaunch }, set: { vm.setResumeOnLaunch($0) }))
                     Divider().opacity(0.3)
                     Toggle("Nghe trực tiếp YouTube Music (kbps cao nhất)", isOn: Binding(get: { vm.ytMusicDirectEnabled }, set: { vm.setYtMusicDirectEnabled($0) }))
+                    Divider().opacity(0.3)
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Xác thực YouTube Music").font(.system(size: 14, weight: .semibold))
+                            Text(vm.hasYouTubeAuth ? "Đã lưu phiên xác thực" : "Xác minh không phải bot / đăng nhập")
+                                .font(.caption2).opacity(0.65)
+                        }
+                        Spacer()
+                        if vm.hasYouTubeAuth {
+                            Button("Xoá") { vm.setYouTubeCookie("") }
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.red)
+                        }
+                        Button(vm.hasYouTubeAuth ? "Cập nhật" : "Xác thực") { showYtAuthSheet = true }
+                            .font(.caption.weight(.bold))
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(vm.accentColor.opacity(0.24), in: Capsule())
+                    }
                     Divider().opacity(0.3)
                     Toggle("Tìm kiếm bằng Tiện ích (Extension)", isOn: Binding(get: { vm.extSearchEnabled }, set: { vm.setExtSearchEnabled($0) }))
                 }
@@ -443,6 +463,14 @@ struct SettingsView: View {
             }
             Button("Huỷ", role: .cancel) {}
         }
+        .sheet(isPresented: $showYtAuthSheet) {
+            YouTubeAuthSheet(accent: vm.accentColor) { cookieStr in
+                if !cookieStr.isEmpty { vm.setYouTubeCookie(cookieStr) }
+                showYtAuthSheet = false
+            } onCancel: {
+                showYtAuthSheet = false
+            }
+        }
     }
 
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -451,5 +479,46 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(vm.accentColor.opacity(vm.lightMode ? 0.11 : 0.13), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .glassBackground(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
+private struct YouTubeAuthWebView: UIViewRepresentable {
+    let url: URL
+    func makeUIView(context: Context) -> WKWebView {
+        let wv = WKWebView(frame: .zero)
+        wv.load(URLRequest(url: url))
+        return wv
+    }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+
+private struct YouTubeAuthSheet: View {
+    let accent: Color
+    let onSave: (String) -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        NavigationView {
+            YouTubeAuthWebView(url: URL(string: "https://music.youtube.com")!)
+                .navigationTitle("Xác thực YouTube Music")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Đóng", action: onCancel)
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Lưu phiên") {
+                            WKWebsiteDataStore.default().httpCookieStore.getAllCookies { cookies in
+                                let yt = cookies.filter {
+                                    $0.domain.contains("youtube.com") || $0.domain.contains("google.com")
+                                }
+                                let header = yt.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
+                                DispatchQueue.main.async { onSave(header) }
+                            }
+                        }
+                        .tint(accent)
+                    }
+                }
+        }
     }
 }

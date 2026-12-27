@@ -23,6 +23,8 @@ class MusicPlayerCore {
         @JvmStatic external fun extImportGitHub(repoOrUrl: String): ExtImportData
         @JvmStatic external fun extSearchAll(query: String): ExtSearchData
         @JvmStatic external fun extSearchYouTubeDirect(query: String): ExtSearchData
+        @JvmStatic external fun extSetYouTubeCookie(cookie: String)
+        @JvmStatic external fun extGetYouTubeCookie(): String
         @JvmStatic external fun extSearch(extId: String, query: String): ExtSearchData
         @JvmStatic external fun extResolveDownload(
             extId: String,

@@ -1209,7 +1209,25 @@ ExtensionHost::ExtensionHost(std::string storageRoot)
 void ExtensionHost::setStorageRoot(std::string storageRoot) {
     std::lock_guard<std::mutex> lock(mutex_);
     storageRoot_ = normalizePath(std::move(storageRoot));
-    if (!storageRoot_.empty()) ensureDirRecursive(storageRoot_);
+    if (!storageRoot_.empty()) {
+        ensureDirRecursive(storageRoot_);
+        std::string saved = readFileString(joinPath(storageRoot_, "yt_cookie.txt"));
+        if (!saved.empty()) ytCookie_ = trimAscii(saved);
+    }
+}
+
+void ExtensionHost::setYouTubeCookie(std::string cookie) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    ytCookie_ = trimAscii(std::move(cookie));
+    if (!storageRoot_.empty()) {
+        ensureDirRecursive(storageRoot_);
+        writeFileString(joinPath(storageRoot_, "yt_cookie.txt"), ytCookie_);
+    }
+}
+
+std::string ExtensionHost::youtubeCookie() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return ytCookie_;
 }
 
 void ExtensionHost::setHttpCallback(ExtHttpCallback cb) {
@@ -2256,6 +2274,8 @@ ExtDownloadResult ExtensionHost::resolveYouTubeMusicDirect(const std::string& vi
             {"Content-Type", "application/json"},
             {"User-Agent", c.ua}
         };
+        std::string ck = youtubeCookie();
+        if (!ck.empty()) req.headers.emplace_back("Cookie", ck);
         req.body = std::string(c.bodyFmt) + videoId + "\",\"contentCheckOk\":true,\"racyCheckOk\":true}";
         ExtHttpResponse resp = performHttp(req);
         if (!resp.ok() || resp.body.empty()) {
@@ -2281,6 +2301,7 @@ ExtDownloadResult ExtensionHost::resolveYouTubeMusicDirect(const std::string& vi
                 out.mimeType = jsonGetStr(vm.ctx, obj, "mimeType");
                 out.quality = jsonGetStr(vm.ctx, obj, "quality");
                 out.headers = {{"User-Agent", c.ua}};
+                if (!ck.empty()) out.headers.emplace_back("Cookie", ck);
                 JS_FreeValue(vm.ctx, obj);
                 return out;
             }
@@ -2288,7 +2309,13 @@ ExtDownloadResult ExtensionHost::resolveYouTubeMusicDirect(const std::string& vi
         }
         JS_FreeValue(vm.ctx, obj);
     }
-    if (out.error.empty()) out.error = "Không lấy được luồng nhạc YouTube Music";
+    if (out.error.find("bot") != std::string::npos ||
+        out.error.find("LOGIN_REQUIRED") != std::string::npos ||
+        out.error.find("Sign in") != std::string::npos) {
+        out.error = "YouTube Music yêu cầu xác thực không phải bot — hãy vào Cài đặt → Xác thực YouTube Music";
+    } else if (out.error.empty()) {
+        out.error = "Không lấy được luồng nhạc YouTube Music";
+    }
     return out;
 }
 

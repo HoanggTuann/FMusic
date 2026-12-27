@@ -582,6 +582,16 @@ Java_com_fmusic_MusicPlayerCore_extSearchYouTubeDirect(JNIEnv* env, jclass, jstr
     return makeExtSearchObj(env, tracks, err);
 }
 
+JNIEXPORT void JNICALL
+Java_com_fmusic_MusicPlayerCore_extSetYouTubeCookie(JNIEnv* env, jclass, jstring cookie) {
+    getExtHost()->setYouTubeCookie(fromJString(env, cookie));
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_fmusic_MusicPlayerCore_extGetYouTubeCookie(JNIEnv* env, jclass) {
+    return toJString(env, getExtHost()->youtubeCookie());
+}
+
 JNIEXPORT jobject JNICALL
 Java_com_fmusic_MusicPlayerCore_extSearch(JNIEnv* env, jclass, jstring extId, jstring query) {
     std::string err;

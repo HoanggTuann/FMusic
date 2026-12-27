@@ -105,6 +105,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     @Published var resumeOnLaunch: Bool = true
     @Published var extSearchEnabled: Bool = true
     @Published var ytMusicDirectEnabled: Bool = true
+    @Published var hasYouTubeAuth: Bool = false
 
     static let paletteColors: [Color] = [
         Color(red: 0.20, green: 0.78, blue: 0.35), // Emerald
@@ -156,6 +157,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         resumeOnLaunch = d.object(forKey: "playback.resumeOnLaunch") as? Bool ?? true
         extSearchEnabled = d.object(forKey: "ext.searchEnabled") as? Bool ?? true
         ytMusicDirectEnabled = d.object(forKey: "ext.ytDirectEnabled") as? Bool ?? true
+        hasYouTubeAuth = !MusicPlayerCore.extYouTubeCookie().isEmpty
 
         loadEq()
         // TASK 3: load user presets on startup
@@ -381,6 +383,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
     func setYtMusicDirectEnabled(_ v: Bool) {
         ytMusicDirectEnabled = v
         UserDefaults.standard.set(v, forKey: "ext.ytDirectEnabled")
+    }
+
+    func setYouTubeCookie(_ cookie: String) {
+        let clean = cookie.trimmingCharacters(in: .whitespacesAndNewlines)
+        MusicPlayerCore.extSetYouTubeCookie(clean)
+        hasYouTubeAuth = !clean.isEmpty
     }
 
     @objc private func handleAppBackground() {

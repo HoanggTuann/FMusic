@@ -116,6 +116,8 @@ NS_ASSUME_NONNULL_BEGIN
 + (MPCExtImportResult *)extImportGitHub:(NSString *)repoOrUrl;
 + (NSArray<MPCExtTrack *> *)extSearchAll:(NSString *)query error:(NSString * _Nullable * _Nullable)errorOut;
 + (NSArray<MPCExtTrack *> *)extSearchYouTubeDirect:(NSString *)query error:(NSString * _Nullable * _Nullable)errorOut;
++ (void)extSetYouTubeCookie:(NSString *)cookie;
++ (NSString *)extYouTubeCookie;
 + (MPCExtDownloadResult *)extResolveDownload:(NSString *)extId track:(MPCExtTrack *)track;
 + (MPCExtLyricsResult *)extFetchLyrics:(NSString *)extId title:(NSString *)title artist:(NSString *)artist trackId:(NSString *)trackId;
 

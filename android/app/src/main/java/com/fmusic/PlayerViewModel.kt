@@ -279,6 +279,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val _ytMusicDirectEnabled = MutableStateFlow(prefs.getBoolean("ext_yt_direct_enabled", true))
     val ytMusicDirectEnabled: StateFlow<Boolean> = _ytMusicDirectEnabled.asStateFlow()
 
+    private val _hasYouTubeAuth = MutableStateFlow(MusicPlayerCore.extGetYouTubeCookie().isNotBlank())
+    val hasYouTubeAuth: StateFlow<Boolean> = _hasYouTubeAuth.asStateFlow()
+
+    fun setYouTubeCookie(cookie: String) {
+        val clean = cookie.trim()
+        MusicPlayerCore.extSetYouTubeCookie(clean)
+        _hasYouTubeAuth.value = clean.isNotBlank()
+    }
+
     fun setLightMode(enabled: Boolean) {
         _lightMode.value = enabled
         prefs.edit().putBoolean("ui_light_mode", enabled).apply()

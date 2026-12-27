@@ -5,6 +5,7 @@
 
 #include <QAudioDevice>
 #include <QAudioFormat>
+#include <QDesktopServices>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QFileDialog>
@@ -1059,9 +1060,18 @@ void PlayerWidget::handlePanelPress(const QPointF& pt, Qt::MouseButton b) {
             else if (i == 2) { resumeOnLaunch_ = !resumeOnLaunch_; saveSettings(); }
             else if (i == 3) { ytDirectEnabled_ = !ytDirectEnabled_; saveSettings(); }
             else if (i == 4) { extSearchEnabled_ = !extSearchEnabled_; saveSettings(); }
-            else if (i == 5) { setAmbient_ = !setAmbient_; saveSettings(); }
-            else if (i == 6) { setShowCover_ = !setShowCover_; saveSettings(); }
-            else if (i == 7) { setSpectrum_ = !setSpectrum_; saveSettings(); }
+            else if (i == 5) {
+                QDesktopServices::openUrl(QUrl(QStringLiteral("https://music.youtube.com")));
+                bool ok = false;
+                const QString cur = fromUtf8(extHost_.youtubeCookie());
+                const QString ck = QInputDialog::getText(
+                    this, QStringLiteral("Xác thực YouTube Music (Không phải bot)"),
+                    QStringLiteral("Đăng nhập/xác thực trên trình duyệt vừa mở, sau đó dán Cookie (hoặc để trống để xoá):"),
+                    QLineEdit::Normal, cur, &ok);
+                if (ok) extHost_.setYouTubeCookie(ck.trimmed().toUtf8().toStdString());
+            }
+            else if (i == 6) { setAmbient_ = !setAmbient_; saveSettings(); }
+            else if (i == 7) { setShowCover_ = !setShowCover_; saveSettings(); }
             else if (i == 8 || i == 9) { setDrag_ = i; setSettingFromX(i, pt.x()); }
             break;
         }
@@ -2239,16 +2249,18 @@ void PlayerWidget::drawSettings(QPainter& p) {
     sw(QRectF(r.right() - 44, r.center().y() - 12, 44, 24), extSearchEnabled_);
 
     r = settingsRow(5);
+    label(r, QStringLiteral("Xác thực YouTube Music"),
+          extHost_.youtubeCookie().empty()
+              ? QStringLiteral("Nhấn để xác minh không phải bot / dán Cookie")
+              : QStringLiteral("Đã lưu Cookie phiên YouTube Music"));
+
+    r = settingsRow(6);
     label(r, QStringLiteral("Nền ambient động"), QString());
     sw(QRectF(r.right() - 44, r.center().y() - 12, 44, 24), setAmbient_);
 
-    r = settingsRow(6);
+    r = settingsRow(7);
     label(r, QStringLiteral("Hiển thị ảnh bìa bài hát"), QString());
     sw(QRectF(r.right() - 44, r.center().y() - 12, 44, 24), setShowCover_);
-
-    r = settingsRow(7);
-    label(r, QStringLiteral("Sóng âm"), QString());
-    sw(QRectF(r.right() - 44, r.center().y() - 12, 44, 24), setSpectrum_);
 
     slider(settingsRow(8), QStringLiteral("Âm lượng"), QString("%1%").arg(int(std::round(volume_ * 100))), volume_);
     slider(settingsRow(9), QStringLiteral("Lệch thời gian lời"),

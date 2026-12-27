@@ -371,6 +371,14 @@ static NSString *AppleTransliterate(NSString *text, BOOL japanese) {
     return out;
 }
 
++ (void)extSetYouTubeCookie:(NSString *)cookie {
+    SharedExtHost().setYouTubeCookie(cookie.UTF8String ?: "");
+}
+
++ (NSString *)extYouTubeCookie {
+    return NS(SharedExtHost().youtubeCookie());
+}
+
 + (MPCExtDownloadResult *)extResolveDownload:(NSString *)extId track:(MPCExtTrack *)track {
     ExtTrack t;
     t.id = track.trackId.UTF8String ?: "";
