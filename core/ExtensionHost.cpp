@@ -2169,10 +2169,13 @@ std::vector<ExtTrack> ExtensionHost::searchYouTubeMusicDirect(const std::string&
     JS_FreeValue(vm.ctx, fn);
 
     JSValue arr = JS_ParseJSON(vm.ctx, jsonOut.data(), jsonOut.size(), "<yt-arr>");
-    if (JS_IsArray(vm.ctx, arr)) {
-        uint32_t len = jsonArrayLen(vm.ctx, arr);
-        for (uint32_t i = 0; i < len; ++i) {
-            JSValue item = JS_GetPropertyUint32(vm.ctx, arr, i);
+    if (JS_IsArray(arr)) {
+        JSValue lenV = JS_GetPropertyStr(vm.ctx, arr, "length");
+        int32_t len = 0;
+        JS_ToInt32(vm.ctx, &len, lenV);
+        JS_FreeValue(vm.ctx, lenV);
+        for (int32_t i = 0; i < len; ++i) {
+            JSValue item = JS_GetPropertyUint32(vm.ctx, arr, static_cast<uint32_t>(i));
             if (JS_IsObject(item)) {
                 ExtTrack tr;
                 tr.id = jsonGetStr(vm.ctx, item, "id");
@@ -2180,10 +2183,9 @@ std::vector<ExtTrack> ExtensionHost::searchYouTubeMusicDirect(const std::string&
                 tr.artist = jsonGetStr(vm.ctx, item, "artist");
                 tr.album = jsonGetStr(vm.ctx, item, "album");
                 tr.coverUrl = jsonGetStr(vm.ctx, item, "coverUrl");
-                tr.durationSec = jsonGetDouble(vm.ctx, item, "durationSec", 0.0);
+                tr.durationSec = jsonGetInt(vm.ctx, item, "durationSec", 0);
                 tr.externalUrl = "https://music.youtube.com/watch?v=" + tr.id;
                 tr.sourceExtId = "builtin.ytmusic";
-                tr.sourceExtName = "YouTube Music (Free)";
                 if (!tr.id.empty() && !tr.title.empty()) tracks.push_back(std::move(tr));
             }
             JS_FreeValue(vm.ctx, item);
