@@ -44,6 +44,9 @@ fun ExtensionsScreen(vm: PlayerViewModel) {
     val results by vm.extSearchResults.collectAsState()
     val busy by vm.extBusy.collectAsState()
     val status by vm.extStatus.collectAsState()
+    val ytDirect by vm.ytMusicDirectEnabled.collectAsState()
+    val extSearch by vm.extSearchEnabled.collectAsState()
+    val theme = LocalFMusicTheme.current
 
     var searchQuery by remember { mutableStateOf("") }
 
@@ -82,7 +85,7 @@ fun ExtensionsScreen(vm: PlayerViewModel) {
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Tìm tên bài hát, nghệ sĩ...", color = Color.White.copy(alpha = 0.5f)) },
+                placeholder = { Text("Tìm tên bài hát, nghệ sĩ...", color = theme.textSecondary) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { vm.searchExtensions(searchQuery) }),
@@ -109,6 +112,39 @@ fun ExtensionsScreen(vm: PlayerViewModel) {
             )
         }
 
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (ytDirect) theme.accent else theme.border.copy(alpha = 0.14f))
+                        .clickable { vm.setYtMusicDirectEnabled(!ytDirect) }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        "YouTube Music",
+                        color = if (ytDirect) Color.White else theme.textPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (extSearch) theme.accent else theme.border.copy(alpha = 0.14f))
+                        .clickable { vm.setExtSearchEnabled(!extSearch) }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        "Extension",
+                        color = if (extSearch) Color.White else theme.textPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+
         if (status.isNotBlank()) {
             item {
                 Text(
@@ -120,7 +156,7 @@ fun ExtensionsScreen(vm: PlayerViewModel) {
             }
         }
 
-        if (extensions.none { it.enabled }) {
+        if (!ytDirect && (!extSearch || extensions.none { it.enabled })) {
             item {
                 GlassCard {
                     Text(

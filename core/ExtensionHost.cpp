@@ -2058,9 +2058,244 @@ std::vector<ExtTrack> ExtensionHost::searchAll(const std::string& query,
     return combined;
 }
 
+std::vector<ExtTrack> ExtensionHost::searchYouTubeMusicDirect(const std::string& query,
+                                                              std::string* errorOut) const {
+    std::vector<ExtTrack> tracks;
+    if (query.empty()) return tracks;
+
+    std::string reqBody;
+    {
+        JsVm vm;
+        if (!vm.valid()) return tracks;
+        JSValue qVal = JS_NewStringLen(vm.ctx, query.data(), query.size());
+        JSValue jv = JS_JSONStringify(vm.ctx, qVal, JS_UNDEFINED, JS_UNDEFINED);
+        std::string qJson = jsValToStdString(vm.ctx, jv);
+        JS_FreeValue(vm.ctx, jv);
+        JS_FreeValue(vm.ctx, qVal);
+        reqBody = std::string("{\"context\":{\"client\":{\"clientName\":\"WEB_REMIX\",\"clientVersion\":\"1.20241120.01.00\",\"hl\":\"en\",\"gl\":\"US\"}},\"query\":")
+                + qJson + ",\"params\":\"EgWKAQIIAWoMEAMQBBAJEAoQBRAV\"}";
+    }
+
+    ExtHttpRequest req;
+    req.method = "POST";
+    req.url = "https://music.youtube.com/youtubei/v1/search?prettyPrint=false";
+    req.timeoutMs = 20000;
+    req.headers = {
+        {"Content-Type", "application/json"},
+        {"User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"},
+        {"Origin", "https://music.youtube.com"},
+        {"Referer", "https://music.youtube.com/"}
+    };
+    req.body = reqBody;
+    ExtHttpResponse resp = performHttp(req);
+    if (!resp.ok() || resp.body.empty()) {
+        if (errorOut) {
+            *errorOut = resp.error.empty()
+                ? ("YouTube Music HTTP " + std::to_string(resp.status))
+                : resp.error;
+        }
+        return tracks;
+    }
+
+    JsVm vm;
+    if (!vm.valid()) return tracks;
+    static const char* kYtSearchParser = R"JS(
+(function(raw) {
+  try {
+    var root = JSON.parse(raw);
+    var out = [];
+    var seen = {};
+    function runsText(obj) {
+      if (!obj) return '';
+      if (typeof obj.simpleText === 'string') return obj.simpleText;
+      if (Array.isArray(obj.runs)) return obj.runs.map(function(r){ return r.text || ''; }).join('');
+      return '';
+    }
+    function parseDur(s) {
+      if (!s) return 0;
+      var p = s.trim().split(':').map(Number);
+      if (p.some(isNaN)) return 0;
+      if (p.length === 2) return p[0] * 60 + p[1];
+      if (p.length === 3) return p[0] * 3600 + p[1] * 60 + p[2];
+      return 0;
+    }
+    function walk(node) {
+      if (!node || typeof node !== 'object') return;
+      if (Array.isArray(node)) { for (var i = 0; i < node.length; i++) walk(node[i]); return; }
+      var r = node.musicResponsiveListItemRenderer;
+      if (r && r.flexColumns && r.flexColumns.length > 0) {
+        var vid = (r.playlistItemData && r.playlistItemData.videoId) || '';
+        if (!vid && r.overlay && r.overlay.musicItemThumbnailOverlayRenderer) {
+          var ep = r.overlay.musicItemThumbnailOverlayRenderer.content &&
+                   r.overlay.musicItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer &&
+                   r.overlay.musicItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer.playNavigationEndpoint;
+          if (ep && ep.watchEndpoint) vid = ep.watchEndpoint.videoId || '';
+        }
+        if (vid && !seen[vid]) {
+          seen[vid] = true;
+          var title = runsText(r.flexColumns[0].musicResponsiveListItemFlexColumnRenderer && r.flexColumns[0].musicResponsiveListItemFlexColumnRenderer.text);
+          var artist = '', album = '', dur = 0;
+          if (r.flexColumns[1]) {
+            var sub = runsText(r.flexColumns[1].musicResponsiveListItemFlexColumnRenderer && r.flexColumns[1].musicResponsiveListItemFlexColumnRenderer.text);
+            var parts = sub.split('•').map(function(x){ return x.trim(); }).filter(Boolean);
+            var filtered = parts.filter(function(p){ return !/^(Song|Video|Single|EP|Album)$/i.test(p); });
+            if (filtered.length > 0) artist = filtered[0];
+            if (filtered.length > 1 && !/^\d+:\d+$/.test(filtered[1])) album = filtered[1];
+            for (var k = 0; k < parts.length; k++) {
+              if (/^\d+:\d+(:\d+)?$/.test(parts[k])) dur = parseDur(parts[k]);
+            }
+          }
+          var thumbs = r.thumbnail && r.thumbnail.musicThumbnailRenderer && r.thumbnail.musicThumbnailRenderer.thumbnail && r.thumbnail.musicThumbnailRenderer.thumbnail.thumbnails;
+          var cover = (Array.isArray(thumbs) && thumbs.length > 0) ? (thumbs[thumbs.length - 1].url || '') : '';
+          if (title) out.push({ id: vid, title: title, artist: artist, album: album, durationSec: dur, coverUrl: cover });
+        }
+      }
+      var keys = Object.keys(node);
+      for (var j = 0; j < keys.length; j++) walk(node[keys[j]]);
+    }
+    walk(root);
+    return JSON.stringify(out.slice(0, 20));
+  } catch (e) {
+    return '[]';
+  }
+})
+)JS";
+    JSValue fn = JS_Eval(vm.ctx, kYtSearchParser, strlen(kYtSearchParser), "<yt-search>", JS_EVAL_TYPE_GLOBAL);
+    JSValue arg = JS_NewStringLen(vm.ctx, resp.body.data(), resp.body.size());
+    JSValue res = JS_Call(vm.ctx, fn, JS_UNDEFINED, 1, &arg);
+    std::string jsonOut = jsValToStdString(vm.ctx, res);
+    JS_FreeValue(vm.ctx, res);
+    JS_FreeValue(vm.ctx, arg);
+    JS_FreeValue(vm.ctx, fn);
+
+    JSValue arr = JS_ParseJSON(vm.ctx, jsonOut.data(), jsonOut.size(), "<yt-arr>");
+    if (JS_IsArray(vm.ctx, arr)) {
+        uint32_t len = jsonArrayLen(vm.ctx, arr);
+        for (uint32_t i = 0; i < len; ++i) {
+            JSValue item = JS_GetPropertyUint32(vm.ctx, arr, i);
+            if (JS_IsObject(item)) {
+                ExtTrack tr;
+                tr.id = jsonGetStr(vm.ctx, item, "id");
+                tr.title = jsonGetStr(vm.ctx, item, "title");
+                tr.artist = jsonGetStr(vm.ctx, item, "artist");
+                tr.album = jsonGetStr(vm.ctx, item, "album");
+                tr.coverUrl = jsonGetStr(vm.ctx, item, "coverUrl");
+                tr.durationSec = jsonGetDouble(vm.ctx, item, "durationSec", 0.0);
+                tr.externalUrl = "https://music.youtube.com/watch?v=" + tr.id;
+                tr.sourceExtId = "builtin.ytmusic";
+                tr.sourceExtName = "YouTube Music (Free)";
+                if (!tr.id.empty() && !tr.title.empty()) tracks.push_back(std::move(tr));
+            }
+            JS_FreeValue(vm.ctx, item);
+        }
+    }
+    JS_FreeValue(vm.ctx, arr);
+    return tracks;
+}
+
+ExtDownloadResult ExtensionHost::resolveYouTubeMusicDirect(const std::string& videoId) const {
+    ExtDownloadResult out;
+    if (videoId.empty()) {
+        out.error = "Missing YouTube videoId";
+        return out;
+    }
+
+    struct ClientCfg {
+        const char* bodyFmt;
+        const char* ua;
+    };
+    static const ClientCfg kClients[] = {
+        {
+            "{\"context\":{\"client\":{\"clientName\":\"IOS\",\"clientVersion\":\"19.45.4\",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.1.0.22B83\",\"hl\":\"en\",\"gl\":\"US\"}},\"videoId\":\"",
+            "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X)"
+        },
+        {
+            "{\"context\":{\"client\":{\"clientName\":\"ANDROID_VR\",\"clientVersion\":\"1.60.19\",\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\",\"osName\":\"Android\",\"osVersion\":\"14\",\"androidSdkVersion\":34,\"hl\":\"en\",\"gl\":\"US\"}},\"videoId\":\"",
+            "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 14; Quest 3 Build/UKQ1.231003.002) gzip"
+        }
+    };
+
+    static const char* kYtPlayerParser = R"JS(
+(function(raw) {
+  try {
+    var d = JSON.parse(raw);
+    var sd = d.streamingData || {};
+    var fmts = (sd.adaptiveFormats || []).concat(sd.formats || []);
+    var audio = fmts.filter(function(f) {
+      return f && f.url && typeof f.mimeType === 'string' && f.mimeType.indexOf('audio/') === 0;
+    });
+    if (audio.length === 0) {
+      var reason = (d.playabilityStatus && (d.playabilityStatus.reason || d.playabilityStatus.status)) || 'No audio stream';
+      return JSON.stringify({ ok: false, error: reason });
+    }
+    audio.sort(function(a, b) {
+      return (b.bitrate || b.averageBitrate || 0) - (a.bitrate || a.averageBitrate || 0);
+    });
+    var best = audio[0];
+    var kbps = Math.round((best.bitrate || best.averageBitrate || 0) / 1000);
+    return JSON.stringify({
+      ok: true,
+      url: best.url,
+      mimeType: best.mimeType || 'audio/mp4',
+      quality: kbps > 0 ? (kbps + ' kbps') : 'best'
+    });
+  } catch (e) {
+    return JSON.stringify({ ok: false, error: String(e) });
+  }
+})
+)JS";
+
+    for (const auto& c : kClients) {
+        ExtHttpRequest req;
+        req.method = "POST";
+        req.url = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
+        req.timeoutMs = 20000;
+        req.headers = {
+            {"Content-Type", "application/json"},
+            {"User-Agent", c.ua}
+        };
+        req.body = std::string(c.bodyFmt) + videoId + "\",\"contentCheckOk\":true,\"racyCheckOk\":true}";
+        ExtHttpResponse resp = performHttp(req);
+        if (!resp.ok() || resp.body.empty()) {
+            out.error = resp.error.empty() ? ("YouTube HTTP " + std::to_string(resp.status)) : resp.error;
+            continue;
+        }
+        JsVm vm;
+        if (!vm.valid()) continue;
+        JSValue fn = JS_Eval(vm.ctx, kYtPlayerParser, strlen(kYtPlayerParser), "<yt-player>", JS_EVAL_TYPE_GLOBAL);
+        JSValue arg = JS_NewStringLen(vm.ctx, resp.body.data(), resp.body.size());
+        JSValue res = JS_Call(vm.ctx, fn, JS_UNDEFINED, 1, &arg);
+        std::string jsonOut = jsValToStdString(vm.ctx, res);
+        JS_FreeValue(vm.ctx, res);
+        JS_FreeValue(vm.ctx, arg);
+        JS_FreeValue(vm.ctx, fn);
+
+        JSValue obj = JS_ParseJSON(vm.ctx, jsonOut.data(), jsonOut.size(), "<yt-res>");
+        if (JS_IsObject(obj)) {
+            bool ok = jsonGetBool(vm.ctx, obj, "ok", false);
+            if (ok) {
+                out.ok = true;
+                out.url = jsonGetStr(vm.ctx, obj, "url");
+                out.mimeType = jsonGetStr(vm.ctx, obj, "mimeType");
+                out.quality = jsonGetStr(vm.ctx, obj, "quality");
+                out.headers = {{"User-Agent", c.ua}};
+                JS_FreeValue(vm.ctx, obj);
+                return out;
+            }
+            out.error = jsonGetStr(vm.ctx, obj, "error");
+        }
+        JS_FreeValue(vm.ctx, obj);
+    }
+    if (out.error.empty()) out.error = "Không lấy được luồng nhạc YouTube Music";
+    return out;
+}
+
 ExtDownloadResult ExtensionHost::resolveDownload(const std::string& extId,
                                                  const ExtTrack& track) const {
     ExtDownloadResult out;
+    if (extId == "builtin.ytmusic") {
+        out = resolveYouTubeMusicDirect(track.id);
+    } else {
     auto all = listExtensions();
     const ExtensionInfo* target = nullptr;
     std::string san = sanitizeExtId(extId);
@@ -2129,6 +2364,7 @@ ExtDownloadResult ExtensionHost::resolveDownload(const std::string& extId,
     JS_FreeValue(vm.ctx, hdrs);
     JS_FreeValue(vm.ctx, root);
     if (out.ok && out.url.empty()) out.ok = false;
+    } // end else (external extension)
     if (!out.ok) return out;
 
     // Tải trước stream trực tuyến về bộ nhớ đệm cục bộ để tránh lỗi BASS_StreamCreateURL / header / CORS / seeking

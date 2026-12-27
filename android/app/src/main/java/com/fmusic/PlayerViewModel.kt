@@ -262,6 +262,46 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val _showTranslit = MutableStateFlow(true)
     val showTranslit: StateFlow<Boolean> = _showTranslit.asStateFlow()
 
+    private val _lightMode = MutableStateFlow(prefs.getBoolean("ui_light_mode", false))
+    val lightMode: StateFlow<Boolean> = _lightMode.asStateFlow()
+
+    private val _accentPalette = MutableStateFlow(prefs.getInt("ui_accent_palette", 0))
+    val accentPalette: StateFlow<Int> = _accentPalette.asStateFlow()
+
+    private val _resumeOnLaunch = MutableStateFlow(prefs.getBoolean("playback_resume_on_launch", true))
+    val resumeOnLaunch: StateFlow<Boolean> = _resumeOnLaunch.asStateFlow()
+
+    private val _extSearchEnabled = MutableStateFlow(prefs.getBoolean("ext_search_enabled", true))
+    val extSearchEnabled: StateFlow<Boolean> = _extSearchEnabled.asStateFlow()
+
+    private val _ytMusicDirectEnabled = MutableStateFlow(prefs.getBoolean("ext_yt_direct_enabled", true))
+    val ytMusicDirectEnabled: StateFlow<Boolean> = _ytMusicDirectEnabled.asStateFlow()
+
+    fun setLightMode(enabled: Boolean) {
+        _lightMode.value = enabled
+        prefs.edit().putBoolean("ui_light_mode", enabled).apply()
+    }
+
+    fun setAccentPalette(index: Int) {
+        _accentPalette.value = index
+        prefs.edit().putInt("ui_accent_palette", index).apply()
+    }
+
+    fun setResumeOnLaunch(enabled: Boolean) {
+        _resumeOnLaunch.value = enabled
+        prefs.edit().putBoolean("playback_resume_on_launch", enabled).apply()
+    }
+
+    fun setExtSearchEnabled(enabled: Boolean) {
+        _extSearchEnabled.value = enabled
+        prefs.edit().putBoolean("ext_search_enabled", enabled).apply()
+    }
+
+    fun setYtMusicDirectEnabled(enabled: Boolean) {
+        _ytMusicDirectEnabled.value = enabled
+        prefs.edit().putBoolean("ext_yt_direct_enabled", enabled).apply()
+    }
+
     private val _lyricOffsetMs = MutableStateFlow(0f)
     val lyricOffsetMs: StateFlow<Float> = _lyricOffsetMs.asStateFlow()
 
@@ -352,12 +392,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit()
             .putString("playlist_paths", arr.toString())
             .putInt("playlist_index", _currentIndex.value)
+            .putFloat("playlist_pos_sec", _position.value.toFloat())
+            .putBoolean("playlist_was_playing", _isPlaying.value)
             .apply()
     }
 
     private fun restorePlaylist() {
         val raw = prefs.getString("playlist_paths", null) ?: return
         val savedIdx = prefs.getInt("playlist_index", -1)
+        val savedPos = prefs.getFloat("playlist_pos_sec", 0f).toDouble()
+        val wasPlaying = prefs.getBoolean("playlist_was_playing", false)
         val paths = mutableListOf<String>()
         runCatching {
             val arr = JSONArray(raw)
@@ -371,7 +415,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         _tracks.value = initial
         probeTracks(initial)
         val target = savedIdx.coerceIn(0, initial.lastIndex)
-        loadTrack(target, autoplay = false)
+        val shouldResume = _resumeOnLaunch.value
+        loadTrack(target, autoplay = shouldResume && wasPlaying)
+        if (shouldResume && savedPos > 0.5) {
+            seek(savedPos)
+        }
     }
 
     private fun indexImportedLrc() {
@@ -831,6 +879,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun pause() {
         core.pause(coreHandle)
         _isPlaying.value = false
+        savePlaylist()
         updateMediaSessionState()
     }
 
@@ -1169,17 +1218,35 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun searchExtensions(query: String) {
         val q = query.trim()
         if (q.isEmpty()) return
+        val useYt = _ytMusicDirectEnabled.value
+        val useExt = _extSearchEnabled.value
+        if (!useYt && !useExt) {
+            _extSearchResults.value = emptyList()
+            _extStatus.value = "Tìm kiếm trực tuyến đang tắt trong Cài đặt"
+            return
+        }
         _extBusy.value = true
         _extStatus.value = "Đang tìm \"$q\"..."
         viewModelScope.launch(Dispatchers.IO) {
-            val res = MusicPlayerCore.extSearchAll(q)
+            val combined = mutableListOf<ExtTrackData>()
+            var lastErr = ""
+            if (useYt) {
+                val ytRes = MusicPlayerCore.extSearchYouTubeDirect(q)
+                combined.addAll(ytRes.tracks)
+                if (ytRes.error.isNotBlank()) lastErr = ytRes.error
+            }
+            if (useExt) {
+                val res = MusicPlayerCore.extSearchAll(q)
+                combined.addAll(res.tracks)
+                if (res.error.isNotBlank()) lastErr = res.error
+            }
             withContext(Dispatchers.Main) {
                 _extBusy.value = false
-                _extSearchResults.value = res.tracks.toList()
-                _extStatus.value = if (res.tracks.isEmpty()) {
-                    res.error.ifBlank { "Không tìm thấy kết quả" }
+                _extSearchResults.value = combined
+                _extStatus.value = if (combined.isEmpty()) {
+                    lastErr.ifBlank { "Không tìm thấy kết quả" }
                 } else {
-                    "Tìm thấy ${res.tracks.size} bài"
+                    "Tìm thấy ${combined.size} bài"
                 }
             }
         }
@@ -1225,6 +1292,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        savePlaylist()
         super.onCleared()
         backdropJob?.cancel()
         audioJob?.cancel()

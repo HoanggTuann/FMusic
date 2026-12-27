@@ -11,6 +11,7 @@ import UniformTypeIdentifiers
 struct AmbientBackground: View {
     let image: UIImage?     // đã blur sẵn bằng Core Image (xem Backdrop.make)
     let token: Int
+    var lightMode: Bool = false
     @State private var angle: Double = 0
     @State private var prevImage: UIImage?
     @State private var showNew = false
@@ -18,16 +19,16 @@ struct AmbientBackground: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                Color.black
+                (lightMode ? Color(red: 0.94, green: 0.95, blue: 0.97) : Color.black)
                 // Ảnh cũ mờ dần
                 if let img = prevImage {
-                    animatedLayers(img, geo).opacity(showNew ? 0 : 1)
+                    animatedLayers(img, geo).opacity((showNew ? 0 : 1) * (lightMode ? 0.35 : 1.0))
                 }
                 // Ảnh mới hiện dần
                 if let img = image {
-                    animatedLayers(img, geo).opacity(showNew ? 1 : 0)
+                    animatedLayers(img, geo).opacity((showNew ? 1 : 0) * (lightMode ? 0.35 : 1.0))
                 }
-                Color.black.opacity(0.38)
+                (lightMode ? Color.white.opacity(0.48) : Color.black.opacity(0.38))
             }
             .animation(.easeInOut(duration: 0.9), value: showNew)
         }

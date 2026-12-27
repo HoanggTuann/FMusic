@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,8 +71,15 @@ fun MainScreen(vm: PlayerViewModel) {
     val title by vm.title.collectAsState()
     val artist by vm.artist.collectAsState()
     val isPlaying by vm.isPlaying.collectAsState()
+    val lightMode by vm.lightMode.collectAsState()
+    val accentPalette by vm.accentPalette.collectAsState()
+    val themeData = FMusicThemeData(
+        isDark = !lightMode,
+        accent = FMusicPalettes.getOrElse(accentPalette) { IosGreen }
+    )
 
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+    CompositionLocalProvider(LocalFMusicTheme provides themeData) {
+    Box(modifier = Modifier.fillMaxSize().background(if (lightMode) Color(0xFFF1F3F7) else Color.Black)) {
         // Nen ambient xoay + crossfade phu toan man hinh
         AmbientBackground(
             backdrop = backdrop,
@@ -153,6 +161,7 @@ fun MainScreen(vm: PlayerViewModel) {
                 )
             }
         }
+    }
     }
 }
 

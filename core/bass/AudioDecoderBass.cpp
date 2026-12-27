@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <mutex>
 #include <vector>
 
@@ -189,6 +190,43 @@ std::string codecNameFromCtype(DWORD ctype) {
     }
 }
 
+std::string detectCodecName(DWORD ctype, const std::string& utf8Path) {
+    std::string base = codecNameFromCtype(ctype);
+    if (base != "COREAUDIO" && base != "MEDIA" && base != "ANDROID" && base != "MP4" && base != "BASS") {
+        return base;
+    }
+    std::string clean = utf8Path;
+    auto q = clean.find('?');
+    if (q != std::string::npos) clean.erase(q);
+    auto dot = clean.find_last_of('.');
+    std::string ext = (dot == std::string::npos) ? std::string() : toLowerAscii(clean.substr(dot + 1));
+
+    if (ext == "flac") return "FLAC";
+    if (ext == "alac") return "ALAC";
+    if (ext == "aac")  return "AAC";
+    if (ext == "mp3")  return "MP3";
+    if (ext == "opus") return "OPUS";
+    if (ext == "ogg")  return "OGG";
+    if (ext == "wav")  return "WAV";
+    if (ext == "aiff" || ext == "aif") return "AIFF";
+    if (ext == "wv")   return "WAVPACK";
+    if (ext == "dsf" || ext == "dff") return "DSD";
+    if (ext == "wma")  return "WMA";
+    if (ext == "ape")  return "APE";
+    if (ext == "webm") return "OPUS";
+    if (ext == "m4a" || ext == "mp4") {
+        std::ifstream f(utf8Path, std::ios::binary);
+        if (f) {
+            std::string buf(4096, '\0');
+            f.read(&buf[0], 4096);
+            buf.resize(static_cast<size_t>(f.gcount()));
+            if (buf.find("alac") != std::string::npos) return "ALAC";
+        }
+        return "AAC";
+    }
+    return base == "COREAUDIO" ? "AAC" : base;
+}
+
 std::string filenameStem(const std::string& p) {
     auto slash = p.find_last_of("/\\");
     std::string base = (slash == std::string::npos) ? p : p.substr(slash + 1);
@@ -352,7 +390,7 @@ void readMetaFromChannel(HSTREAM ch, const std::string& utf8Path, TrackInfo& inf
         info.sampleRate = static_cast<int>(ci.freq);
         info.channels = static_cast<int>(ci.chans);
         info.bitsPerSample = static_cast<int>(ci.origres);
-        info.codecName = codecNameFromCtype(ci.ctype);
+        info.codecName = detectCodecName(ci.ctype, utf8Path);
     }
     QWORD byteLen = BASS_ChannelGetLength(ch, BASS_POS_BYTE);
     if (byteLen != static_cast<QWORD>(-1)) {

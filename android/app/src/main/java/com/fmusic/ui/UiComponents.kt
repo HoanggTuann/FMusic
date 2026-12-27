@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -43,22 +44,49 @@ import kotlin.math.sin
 val IosGreen = Color(0xFF34C759)
 val IosRed = Color(0xFFFF453A)
 
+val FMusicPalettes = listOf(
+    Color(0xFF34C759), // Emerald
+    Color(0xFF0A84FF), // Ocean
+    Color(0xFFAF52DE), // Violet
+    Color(0xFFFF9F0A), // Sunset
+    Color(0xFFFF375F), // Rose
+    Color(0xFFFF453A)  // Crimson
+)
+
+data class FMusicThemeData(
+    val isDark: Boolean = true,
+    val accent: Color = IosGreen
+) {
+    val textPrimary: Color get() = if (isDark) Color.White else Color(0xFF14161B)
+    val textSecondary: Color get() = if (isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF5A6070)
+    val cardFill: Color get() = if (isDark) Color(0xFF1A1A20) else Color(0xFFF7F8FC)
+    val border: Color get() = if (isDark) Color.White else Color(0xFF14161B)
+}
+
+val LocalFMusicTheme = compositionLocalOf { FMusicThemeData() }
+
+@Composable
 fun Modifier.iosGlass(
     shape: Shape,
     fillAlpha: Float = 0.56f,
     borderAlpha: Float = 0.16f
-): Modifier = this
-    .clip(shape)
-    .background(Color(0xFF1A1A20).copy(alpha = fillAlpha))
-    .background(
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.11f),
-                Color.White.copy(alpha = 0.03f)
+): Modifier {
+    val theme = LocalFMusicTheme.current
+    val baseFill = if (theme.isDark) theme.cardFill.copy(alpha = fillAlpha) else theme.cardFill.copy(alpha = (fillAlpha + 0.24f).coerceAtMost(0.92f))
+    val borderCol = if (theme.isDark) Color.White.copy(alpha = borderAlpha) else Color.Black.copy(alpha = borderAlpha * 0.6f)
+    return this
+        .clip(shape)
+        .background(baseFill)
+        .background(
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (theme.isDark) 0.11f else 0.45f),
+                    Color.White.copy(alpha = if (theme.isDark) 0.03f else 0.15f)
+                )
             )
         )
-    )
-    .border(0.75.dp, Color.White.copy(alpha = borderAlpha), shape)
+        .border(0.75.dp, borderCol, shape)
+}
 
 @Composable
 fun IosSwitch(
@@ -66,8 +94,9 @@ fun IosSwitch(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val theme = LocalFMusicTheme.current
     val trackColor by animateColorAsState(
-        targetValue = if (checked) IosGreen else Color.White.copy(alpha = 0.24f),
+        targetValue = if (checked) theme.accent else (if (theme.isDark) Color.White.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.18f)),
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "switchTrack"
     )

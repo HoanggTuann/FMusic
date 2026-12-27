@@ -32,13 +32,33 @@ struct ExtensionsView: View {
                 .padding(.horizontal, 14).padding(.vertical, 10)
                 .glassBackground(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
+                HStack(spacing: 8) {
+                    Button { vm.setYtMusicDirectEnabled(!vm.ytMusicDirectEnabled) } label: {
+                        Text("YouTube Music")
+                            .font(.system(size: 12, weight: .semibold))
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(vm.ytMusicDirectEnabled ? vm.accentColor : Color.white.opacity(0.14), in: Capsule())
+                            .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
+                    Button { vm.setExtSearchEnabled(!vm.extSearchEnabled) } label: {
+                        Text("Extension")
+                            .font(.system(size: 12, weight: .semibold))
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(vm.extSearchEnabled ? vm.accentColor : Color.white.opacity(0.14), in: Capsule())
+                            .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
+                    Spacer()
+                }
+
                 if !vm.extStatus.isEmpty {
                     Text(vm.extStatus)
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(Color(red: 0.70, green: 0.92, blue: 1.0))
                 }
 
-                if !vm.extensions.contains(where: { $0.enabled }) {
+                if !vm.ytMusicDirectEnabled && (!vm.extSearchEnabled || !vm.extensions.contains(where: { $0.enabled })) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Chưa có tiện ích tìm kiếm nào đang bật")
                             .font(.system(size: 15, weight: .semibold))

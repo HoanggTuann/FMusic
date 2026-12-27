@@ -110,6 +110,8 @@ public:
     std::vector<ExtTrack> search(const std::string& extId,
                                  const std::string& query,
                                  std::string* errorOut = nullptr) const;
+    std::vector<ExtTrack> searchYouTubeMusicDirect(const std::string& query,
+                                                   std::string* errorOut = nullptr) const;
 
     ExtDownloadResult resolveDownload(const std::string& extId,
                                       const ExtTrack& track) const;
@@ -125,6 +127,7 @@ public:
 
 private:
     ExtHttpResponse performHttp(const ExtHttpRequest& req) const;
+    ExtDownloadResult resolveYouTubeMusicDirect(const std::string& videoId) const;
 
     ExtImportResult installUnpacked(const std::string& manifestJson,
                                     const std::string& indexJs,

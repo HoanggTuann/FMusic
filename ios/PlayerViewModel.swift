@@ -99,6 +99,27 @@ final class PlayerViewModel: NSObject, ObservableObject {
     // TASK 2: Dynamic sample rate
     @Published var sampleRate: Int = 44100
 
+    // Giao diện Sáng/Tối, Phối màu, Phát tiếp khi mở lại & Tìm kiếm trực tuyến
+    @Published var lightMode: Bool = false
+    @Published var accentPalette: Int = 0
+    @Published var resumeOnLaunch: Bool = true
+    @Published var extSearchEnabled: Bool = true
+    @Published var ytMusicDirectEnabled: Bool = true
+
+    static let paletteColors: [Color] = [
+        Color(red: 0.20, green: 0.78, blue: 0.35), // Emerald
+        Color(red: 0.04, green: 0.52, blue: 1.00), // Ocean
+        Color(red: 0.69, green: 0.32, blue: 0.87), // Violet
+        Color(red: 1.00, green: 0.62, blue: 0.04), // Sunset
+        Color(red: 1.00, green: 0.22, blue: 0.37), // Rose
+        Color(red: 1.00, green: 0.27, blue: 0.23)  // Crimson
+    ]
+    static let paletteNames: [String] = ["Xanh ngọc", "Xanh dương", "Tím", "Cam", "Hồng", "Đỏ"]
+    var accentColor: Color {
+        let idx = (accentPalette >= 0 && accentPalette < Self.paletteColors.count) ? accentPalette : 0
+        return Self.paletteColors[idx]
+    }
+
     private let core = MusicPlayerCore()
     private let engine = AVAudioEngine()
     private var sourceNode: AVAudioSourceNode!
@@ -108,6 +129,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
     private var backgroundTimer: DispatchSourceTimer?
     private var bandBuffer = [Float](repeating: 0, count: 64)
     private var hasHandledEnd = false
+    private var lastSavedTickSec: Double = -10
+    private var didAttemptResume = false
 
     override init() {
         super.init()
@@ -117,10 +140,16 @@ final class PlayerViewModel: NSObject, ObservableObject {
             sampleRate = storedSR
             core.setSampleRate(storedSR)
         }
-        // Load persisted shuffle & repeat mode
-        shuffle = UserDefaults.standard.bool(forKey: "shuffle")
-        let repVal = UserDefaults.standard.integer(forKey: "repeatMode")
+        // Load persisted shuffle, repeat mode, theme & resume settings
+        let d = UserDefaults.standard
+        shuffle = d.bool(forKey: "shuffle")
+        let repVal = d.integer(forKey: "repeatMode")
         repeatMode = RepeatMode(rawValue: repVal) ?? .off
+        lightMode = d.bool(forKey: "ui.lightMode")
+        accentPalette = d.integer(forKey: "ui.accentPalette")
+        resumeOnLaunch = d.object(forKey: "playback.resumeOnLaunch") as? Bool ?? true
+        extSearchEnabled = d.object(forKey: "ext.searchEnabled") as? Bool ?? true
+        ytMusicDirectEnabled = d.object(forKey: "ext.ytDirectEnabled") as? Bool ?? true
 
         loadEq()
         // TASK 3: load user presets on startup
@@ -129,6 +158,14 @@ final class PlayerViewModel: NSObject, ObservableObject {
         configureAudio()
         configureRemoteCommands()
         startBackgroundMonitoring()
+        NotificationCenter.default.addObserver(self, selector: #selector(handleAppBackground),
+            name: UIApplication.didEnterBackgroundNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(handleAppBackground),
+            name: UIApplication.willResignActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(handleAppBackground),
+            name: UIApplication.willTerminateNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(handleAppActive),
+            name: UIApplication.didBecomeActiveNotification, object: nil)
         link = CADisplayLink(target: self, selector: #selector(tick))
         link?.add(to: .main, forMode: .common)
     }
@@ -296,6 +333,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         var found: [URL] = []
         if let en = fm.enumerator(at: docs, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
             for case let u as URL in en {
+                if u.path.contains("/Extensions/") || u.path.contains("/EQPresets/") { continue }
                 let e = u.pathExtension.lowercased()
                 if exts.contains(e) { found.append(u) }
                 else if e == "lrc" { lrcByName[u.deletingPathExtension().lastPathComponent.lowercased()] = u }
@@ -304,11 +342,73 @@ final class PlayerViewModel: NSObject, ObservableObject {
         let known = Set(tracks.map { $0.url.standardizedFileURL.path })
         let fresh = found.filter { !known.contains($0.standardizedFileURL.path) }
                          .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        guard !fresh.isEmpty else { return }
-        let items = fresh.map { TrackItem(url: $0, title: $0.deletingPathExtension().lastPathComponent) }
-        tracks.append(contentsOf: items)
-        probe(items)
-        if currentIndex < 0 { loadTrack(0, autoplay: false) }
+        if !fresh.isEmpty {
+            let items = fresh.map { TrackItem(url: $0, title: $0.deletingPathExtension().lastPathComponent) }
+            tracks.append(contentsOf: items)
+            probe(items)
+        }
+        if currentIndex < 0 && !tracks.isEmpty {
+            restoreLastPlaybackIfNeeded()
+        }
+    }
+
+    func setLightMode(_ v: Bool) {
+        lightMode = v
+        UserDefaults.standard.set(v, forKey: "ui.lightMode")
+    }
+
+    func setAccentPalette(_ v: Int) {
+        accentPalette = v
+        UserDefaults.standard.set(v, forKey: "ui.accentPalette")
+    }
+
+    func setResumeOnLaunch(_ v: Bool) {
+        resumeOnLaunch = v
+        UserDefaults.standard.set(v, forKey: "playback.resumeOnLaunch")
+    }
+
+    func setExtSearchEnabled(_ v: Bool) {
+        extSearchEnabled = v
+        UserDefaults.standard.set(v, forKey: "ext.searchEnabled")
+    }
+
+    func setYtMusicDirectEnabled(_ v: Bool) {
+        ytMusicDirectEnabled = v
+        UserDefaults.standard.set(v, forKey: "ext.ytDirectEnabled")
+    }
+
+    @objc private func handleAppBackground() {
+        savePlaybackState()
+    }
+
+    @objc private func handleAppActive() {
+        updateNowPlaying()
+    }
+
+    func savePlaybackState() {
+        let d = UserDefaults.standard
+        if tracks.indices.contains(currentIndex) {
+            d.set(tracks[currentIndex].url.path, forKey: "resume.trackPath")
+            d.set(core.position, forKey: "resume.positionSec")
+            d.set(isPlaying, forKey: "resume.wasPlaying")
+        }
+    }
+
+    private func restoreLastPlaybackIfNeeded() {
+        guard !didAttemptResume else { return }
+        didAttemptResume = true
+        let d = UserDefaults.standard
+        if resumeOnLaunch, let savedPath = d.string(forKey: "resume.trackPath"),
+           let idx = tracks.firstIndex(where: { $0.url.path == savedPath }) {
+            let savedPos = d.double(forKey: "resume.positionSec")
+            let shouldAuto = d.bool(forKey: "resume.wasPlaying")
+            loadTrack(idx, autoplay: shouldAuto)
+            if savedPos > 0.5 && savedPos < duration {
+                seek(savedPos)
+            }
+            return
+        }
+        loadTrack(0, autoplay: false)
     }
 
     private func finishIngest(_ urls: [URL], append: Bool) {
@@ -653,27 +753,41 @@ final class PlayerViewModel: NSObject, ObservableObject {
     func searchExtensions(_ query: String) {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
+        if !extSearchEnabled && !ytMusicDirectEnabled {
+            extSearchResults = []
+            extStatus = "Tìm kiếm trực tuyến đang tắt trong Cài đặt"
+            return
+        }
         extBusy = true
         extStatus = "Đang tìm \"\(q)\"..."
+        let useExt = extSearchEnabled
+        let useYt = ytMusicDirectEnabled
         DispatchQueue.global(qos: .userInitiated).async {
             var err: NSString? = nil
-            let tracks = MusicPlayerCore.extSearchAll(q, error: &err)
+            var combined: [MPCExtTrack] = []
+            if useYt {
+                combined.append(contentsOf: MusicPlayerCore.extSearchYouTubeDirect(q, error: &err))
+            }
+            if useExt {
+                combined.append(contentsOf: MusicPlayerCore.extSearchAll(q, error: &err))
+            }
             DispatchQueue.main.async {
                 self.extBusy = false
-                self.extSearchResults = tracks
-                self.extStatus = tracks.isEmpty ? ((err as String?) ?? "Không tìm thấy kết quả") : "Tìm thấy \(tracks.count) bài"
+                self.extSearchResults = combined
+                self.extStatus = combined.isEmpty ? ((err as String?) ?? "Không tìm thấy kết quả") : "Tìm thấy \(combined.count) bài"
             }
         }
     }
 
     func playExtensionTrack(_ tr: MPCExtTrack) {
         extBusy = true
-        extStatus = "Đang lấy link phát: \(tr.title)"
+        extStatus = "Đang tải & chuẩn bị: \(tr.title)"
         DispatchQueue.global(qos: .userInitiated).async {
             let dl = MusicPlayerCore.extResolveDownload(tr.sourceExtId, track: tr)
             DispatchQueue.main.async {
                 self.extBusy = false
-                guard dl.ok, let streamUrl = URL(string: dl.url) else {
+                let resolvedUrl: URL? = dl.url.hasPrefix("/") ? URL(fileURLWithPath: dl.url) : URL(string: dl.url)
+                guard dl.ok, let streamUrl = resolvedUrl else {
                     self.extStatus = dl.error.isEmpty ? "Không lấy được link phát" : dl.error
                     return
                 }
@@ -698,8 +812,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if tracks.isEmpty { return }
         if isPlaying {
             core.pause(); isPlaying = false
+            savePlaybackState()
         } else {
             try? AVAudioSession.sharedInstance().setActive(true)
+            if !engine.isRunning { try? engine.start() }
             if core.ended { core.seekToSeconds(0) }
             core.play(); isPlaying = true
         }
@@ -765,6 +881,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
         let p = core.position
         if abs(p - position) > 0.03 { position = p }
+        if isPlaying && abs(p - lastSavedTickSec) >= 3.0 {
+            lastSavedTickSec = p
+            savePlaybackState()
+        }
         if lyricsSynced && !lyrics.isEmpty {
             let offset = UserDefaults.standard.double(forKey: "lyricOffsetMs") / 1000     // chỉnh trong Cài đặt
             let idx = lyricIndex(at: p + 0.05 + offset)
@@ -781,6 +901,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             MPMediaItemPropertyArtist: artist,
             MPMediaItemPropertyPlaybackDuration: duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: core.position,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0
         ]
         if let cover {
@@ -792,6 +913,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     }
 
     private func configureRemoteCommands() {
+        UIApplication.shared.beginReceivingRemoteControlEvents()
         let c = MPRemoteCommandCenter.shared()
         c.playCommand.isEnabled = true
         c.pauseCommand.isEnabled = true

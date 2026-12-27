@@ -145,7 +145,7 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            AmbientBackground(image: ambient ? vm.backdrop : nil, token: vm.coverToken)
+            AmbientBackground(image: ambient ? vm.backdrop : nil, token: vm.coverToken, lightMode: vm.lightMode)
 
             Group {
                 switch tab {
@@ -171,8 +171,9 @@ struct ContentView: View {
             }
             .padding(.bottom, 4)
         }
-        .foregroundStyle(.white)
-        .preferredColorScheme(.dark)
+        .foregroundStyle(vm.lightMode ? Color.black : Color.white)
+        .preferredColorScheme(vm.lightMode ? .light : .dark)
+        .tint(vm.accentColor)
         .onAppear { vm.scanDocuments() }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: importTypes, allowsMultipleSelection: true) { result in
             if case .success(let urls) = result {
@@ -302,6 +303,35 @@ struct SettingsView: View {
                 Text("Cài đặt").font(.title2.bold()).frame(maxWidth: .infinity, alignment: .leading)
 
                 card {
+                    Toggle("Giao diện sáng", isOn: Binding(get: { vm.lightMode }, set: { vm.setLightMode($0) }))
+                    Divider().opacity(0.3)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Phối màu giao diện").font(.system(size: 14, weight: .semibold))
+                        HStack(spacing: 12) {
+                            ForEach(0..<PlayerViewModel.paletteColors.count, id: \.self) { idx in
+                                Button {
+                                    vm.setAccentPalette(idx)
+                                } label: {
+                                    Circle()
+                                        .fill(PlayerViewModel.paletteColors[idx])
+                                        .frame(width: 28, height: 28)
+                                        .overlay(
+                                            Circle().stroke(Color.primary, lineWidth: vm.accentPalette == idx ? 2.5 : 0)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    Divider().opacity(0.3)
+                    Toggle("Phát tiếp từ lúc đóng app", isOn: Binding(get: { vm.resumeOnLaunch }, set: { vm.setResumeOnLaunch($0) }))
+                    Divider().opacity(0.3)
+                    Toggle("Nghe trực tiếp YouTube Music (kbps cao nhất)", isOn: Binding(get: { vm.ytMusicDirectEnabled }, set: { vm.setYtMusicDirectEnabled($0) }))
+                    Divider().opacity(0.3)
+                    Toggle("Tìm kiếm bằng Tiện ích (Extension)", isOn: Binding(get: { vm.extSearchEnabled }, set: { vm.setExtSearchEnabled($0) }))
+                }
+
+                card {
                     Toggle("Nền ambient động", isOn: $ambient)
                     Divider().opacity(0.3)
                     Toggle("Hiển thị ảnh bìa bài hát", isOn: $showCover)
@@ -326,7 +356,7 @@ struct SettingsView: View {
                                 .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(.white)
                                 .frame(width: 30, height: 30)
-                                .background(Color.green, in: Circle())
+                                .background(vm.accentColor, in: Circle())
                         }
                     }
 
@@ -354,7 +384,7 @@ struct SettingsView: View {
                                     get: { ext.enabled },
                                     set: { vm.toggleExtensionEnabled(ext.extId, enabled: $0) }
                                 ))
-                                .labelsHidden().tint(.green)
+                                .labelsHidden().tint(vm.accentColor)
                                 Button { vm.removeExtension(ext.extId) } label: {
                                     Image(systemName: "trash")
                                         .font(.system(size: 12, weight: .semibold))
@@ -385,15 +415,15 @@ struct SettingsView: View {
                 }
 
                 card {
-                    Text("Phiên bản: 1.3.1").font(.system(size: 16, weight: .bold))
+                    Text("Phiên bản: 1.4.0").font(.system(size: 16, weight: .bold))
                     Text("Trình giải mã: \(vm.backendName)").font(.system(size: 14, weight: .semibold)).opacity(0.88)
                     Text("GitHub: https://github.com/HoanggTuann/FMusic\nMã nguồn mở đa nền tảng (Windows · Android · iOS)")
                         .font(.footnote).opacity(0.65)
-                    Text("Cập nhật v1.3.1: Sửa lỗi tiện ích, đồng bộ phát/tạm dừng trên thông báo, bo góc ảnh bìa, chuyển tần số lấy mẫu sang EQ và rút gọn dock 4 mục.")
+                    Text("Cập nhật v1.4.0: Đồng bộ thông báo iOS, hiển thị đúng định dạng FLAC/ALAC, giao diện Sáng/Tối & phối màu, phát tiếp theo giây khi mở lại, tìm kiếm YouTube Music trực tiếp (kbps cao nhất) và bật/tắt tìm kiếm Extension.")
                         .font(.footnote).opacity(0.72)
                 }
             }
-            .tint(.green)
+            .tint(vm.accentColor)
             .padding(.horizontal, 20)
             .padding(.bottom, 24)
         }

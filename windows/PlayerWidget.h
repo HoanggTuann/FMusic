@@ -238,8 +238,14 @@ private:
 
     // cài đặt
     bool setAmbient_ = true, setShowCover_ = true, setSpectrum_ = true, setCoverZoom_ = true, setShowTranslit_ = true;
+    bool lightMode_ = false, resumeOnLaunch_ = true, extSearchEnabled_ = true, ytDirectEnabled_ = true;
+    int accentPalette_ = 0;
     double setLyricOffsetMs_ = 0.0, volume_ = 1.0;
     int setDrag_ = -1;
+    QRectF paletteRects_[6];
+    QRectF extYtChipRect_, extExtChipRect_;
+    QColor accentColor() const;
+    void applyWindowTheme();
 
     // TASK 6: Tần số lấy mẫu
     int sampleRate_ = 44100;

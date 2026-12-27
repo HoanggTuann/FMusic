@@ -60,6 +60,12 @@ fun SettingsScreen(vm: PlayerViewModel) {
     val lyricOffsetMs by vm.lyricOffsetMs.collectAsState()
     val extensions by vm.extensions.collectAsState()
     val extStatus by vm.extStatus.collectAsState()
+    val lightMode by vm.lightMode.collectAsState()
+    val accentPalette by vm.accentPalette.collectAsState()
+    val resumeOnLaunch by vm.resumeOnLaunch.collectAsState()
+    val extSearchEnabled by vm.extSearchEnabled.collectAsState()
+    val ytDirectEnabled by vm.ytMusicDirectEnabled.collectAsState()
+    val theme = LocalFMusicTheme.current
 
     var showAddMenu by remember { mutableStateOf(false) }
     var showGitHubDialog by remember { mutableStateOf(false) }
@@ -82,10 +88,82 @@ fun SettingsScreen(vm: PlayerViewModel) {
     ) {
         Text(
             text = "Cài đặt",
-            color = Color.White,
+            color = theme.textPrimary,
             fontSize = 24.sp,
             fontWeight = FontWeight.Bold
         )
+
+        // Card 0: Giao dien, phoi mau, phat tiep & tim kiem
+        GlassCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Giao diện sáng", color = theme.textPrimary, fontSize = 15.sp)
+                IosSwitch(checked = lightMode, onCheckedChange = { vm.setLightMode(it) })
+            }
+
+            HorizontalDivider(color = theme.border.copy(alpha = 0.14f), thickness = 0.5.dp)
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Phối màu giao diện", color = theme.textPrimary, fontSize = 15.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FMusicPalettes.forEachIndexed { idx, col ->
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(col)
+                                .clickable { vm.setAccentPalette(idx) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (accentPalette == idx) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = theme.border.copy(alpha = 0.14f), thickness = 0.5.dp)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Phát tiếp từ lúc đóng app", color = theme.textPrimary, fontSize = 15.sp)
+                IosSwitch(checked = resumeOnLaunch, onCheckedChange = { vm.setResumeOnLaunch(it) })
+            }
+
+            HorizontalDivider(color = theme.border.copy(alpha = 0.14f), thickness = 0.5.dp)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Nghe trực tiếp YouTube Music (kbps cao nhất)", color = theme.textPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                IosSwitch(checked = ytDirectEnabled, onCheckedChange = { vm.setYtMusicDirectEnabled(it) })
+            }
+
+            HorizontalDivider(color = theme.border.copy(alpha = 0.14f), thickness = 0.5.dp)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Tìm kiếm bằng Tiện ích (Extension)", color = theme.textPrimary, fontSize = 15.sp)
+                IosSwitch(checked = extSearchEnabled, onCheckedChange = { vm.setExtSearchEnabled(it) })
+            }
+        }
 
         // Card 1: Hieu ung giao dien
         GlassCard {
@@ -298,26 +376,26 @@ fun SettingsScreen(vm: PlayerViewModel) {
         // Card 5: Thong tin ung dung theo mau chuan
         GlassCard {
             Text(
-                text = "Phiên bản: 1.3.1",
-                color = Color.White,
+                text = "Phiên bản: 1.4.0",
+                color = theme.textPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
                 text = "Trình giải mã: ${vm.backendName}",
-                color = Color.White.copy(alpha = 0.88f),
+                color = theme.textPrimary.copy(alpha = 0.88f),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
                 text = "GitHub: https://github.com/HoanggTuann/FMusic\nMã nguồn mở đa nền tảng (Windows · Android · iOS)",
-                color = Color.White.copy(alpha = 0.65f),
+                color = theme.textSecondary,
                 fontSize = 12.5.sp,
                 lineHeight = 18.sp
             )
             Text(
-                text = "Cập nhật v1.3.1: Sửa lỗi tiện ích tìm kiếm, cải thiện phiên âm, chuyển tần số lấy mẫu sang EQ và rút gọn thanh dock 4 mục.",
-                color = Color.White.copy(alpha = 0.72f),
+                text = "Cập nhật v1.4.0: Giao diện Sáng/Tối & phối màu đa nền tảng, phát tiếp theo giây khi mở lại, nghe trực tiếp YouTube Music (kbps cao nhất) và bật/tắt tìm kiếm Extension.",
+                color = theme.textSecondary,
                 fontSize = 12.5.sp,
                 lineHeight = 18.sp
             )

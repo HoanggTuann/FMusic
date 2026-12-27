@@ -576,6 +576,13 @@ Java_com_fmusic_MusicPlayerCore_extSearchAll(JNIEnv* env, jclass, jstring query)
 }
 
 JNIEXPORT jobject JNICALL
+Java_com_fmusic_MusicPlayerCore_extSearchYouTubeDirect(JNIEnv* env, jclass, jstring query) {
+    std::string err;
+    auto tracks = getExtHost()->searchYouTubeMusicDirect(fromJString(env, query), &err);
+    return makeExtSearchObj(env, tracks, err);
+}
+
+JNIEXPORT jobject JNICALL
 Java_com_fmusic_MusicPlayerCore_extSearch(JNIEnv* env, jclass, jstring extId, jstring query) {
     std::string err;
     auto tracks = getExtHost()->search(fromJString(env, extId), fromJString(env, query), &err);

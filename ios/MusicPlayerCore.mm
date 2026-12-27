@@ -351,6 +351,26 @@ static NSString *AppleTransliterate(NSString *text, BOOL japanese) {
     return out;
 }
 
++ (NSArray<MPCExtTrack *> *)extSearchYouTubeDirect:(NSString *)query error:(NSString * _Nullable * _Nullable)errorOut {
+    std::string err;
+    auto tracks = SharedExtHost().searchYouTubeMusicDirect(query.UTF8String ?: "", &err);
+    if (errorOut && !err.empty()) *errorOut = NS(err);
+    NSMutableArray *out = [NSMutableArray arrayWithCapacity:tracks.size()];
+    for (const auto &t : tracks) {
+        MPCExtTrack *tr = [MPCExtTrack new];
+        tr.trackId = NS(t.id);
+        tr.title = NS(t.title);
+        tr.artist = NS(t.artist);
+        tr.album = NS(t.album);
+        tr.durationSec = t.durationSec;
+        tr.coverUrl = NS(t.coverUrl);
+        tr.sourceExtId = NS(t.sourceExtId);
+        tr.externalUrl = NS(t.externalUrl);
+        [out addObject:tr];
+    }
+    return out;
+}
+
 + (MPCExtDownloadResult *)extResolveDownload:(NSString *)extId track:(MPCExtTrack *)track {
     ExtTrack t;
     t.id = track.trackId.UTF8String ?: "";
