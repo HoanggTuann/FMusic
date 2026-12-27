@@ -59,8 +59,8 @@ struct LyricsView: View {
                     Text("文A")
                         .font(.system(size: 13, weight: .bold))
                         .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(showTranslit ? Color.white : Color.white.opacity(0.22), in: Capsule())
-                        .foregroundStyle(showTranslit ? Color.black : Color.white)
+                        .background(showTranslit ? vm.accentColor : Color.primary.opacity(0.14), in: Capsule())
+                        .foregroundStyle(showTranslit ? Color.white : Color.primary)
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 10)
@@ -114,7 +114,7 @@ struct QueueView: View {
                         }
                         .contentShape(Rectangle())
                         .onTapGesture { vm.select(i) }
-                        .listRowBackground(i == vm.currentIndex ? Color.white.opacity(0.16) : Color.clear)
+                        .listRowBackground(i == vm.currentIndex ? vm.accentColor.opacity(0.20) : Color.clear)
                         .listRowSeparator(.hidden)
                     }
                     .onDelete { vm.removeTracks(at: $0) }
@@ -130,7 +130,7 @@ struct QueueView: View {
         Button(action: action) {
             Text(text).font(.system(size: 13, weight: .semibold))
                 .padding(.horizontal, 12).padding(.vertical, 7)
-                .background(Color.white.opacity(0.16), in: Capsule())
+                .background(Color.primary.opacity(0.12), in: Capsule())
         }
         .buttonStyle(.plain)
     }
@@ -170,8 +170,8 @@ struct EQView: View {
                         Button { vm.applyPreset(i) } label: {
                             Text(presets[i]).font(.system(size: 14, weight: .semibold))
                                 .padding(.horizontal, 14).padding(.vertical, 8)
-                                .background(vm.eqPreset == i ? Color.white : Color.white.opacity(0.16), in: Capsule())
-                                .foregroundStyle(vm.eqPreset == i ? Color.black : Color.white)
+                                .background(vm.eqPreset == i ? vm.accentColor : Color.primary.opacity(0.12), in: Capsule())
+                                .foregroundStyle(vm.eqPreset == i ? Color.white : Color.primary)
                         }
                         .buttonStyle(.plain)
                     }
@@ -192,7 +192,7 @@ struct EQView: View {
                                     Text(p.name).font(.system(size: 13, weight: .semibold))
                                 }
                                 .padding(.horizontal, 12).padding(.vertical, 6)
-                                .background(Color.white.opacity(0.22), in: Capsule())
+                                .background(Color.primary.opacity(0.14), in: Capsule())
                             }
                             .buttonStyle(.plain)
                         }
@@ -236,7 +236,7 @@ struct EQView: View {
                     Label("Lưu preset", systemImage: "square.and.arrow.down")
                         .font(.system(size: 13, weight: .semibold))
                         .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(Color.white.opacity(0.16), in: Capsule())
+                        .background(Color.primary.opacity(0.12), in: Capsule())
                 }
 
                 Button {
@@ -245,7 +245,7 @@ struct EQView: View {
                     Label("Nhập .FEQ", systemImage: "arrow.down.doc")
                         .font(.system(size: 13, weight: .semibold))
                         .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(Color.white.opacity(0.16), in: Capsule())
+                        .background(Color.primary.opacity(0.12), in: Capsule())
                 }
 
                 Button {
@@ -257,7 +257,7 @@ struct EQView: View {
                     Label("Xuất .FEQ", systemImage: "square.and.arrow.up")
                         .font(.system(size: 13, weight: .semibold))
                         .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(Color.white.opacity(0.16), in: Capsule())
+                        .background(Color.primary.opacity(0.12), in: Capsule())
                 }
             }
             .buttonStyle(.plain)
@@ -326,11 +326,11 @@ struct EQBandSlider: View {
                 let w = geo.size.width, h = geo.size.height
                 let y = h * (1 - CGFloat((gain + 12) / 24))
                 ZStack {
-                    Capsule().fill(Color.white.opacity(0.25)).frame(width: 4, height: h)
-                    Capsule().fill(Color.white.opacity(0.9))
+                    Capsule().fill(Color.primary.opacity(0.20)).frame(width: 4, height: h)
+                    Capsule().fill(Color.primary.opacity(0.85))
                         .frame(width: 4, height: max(2, abs(y - h / 2)))
                         .position(x: w / 2, y: (y + h / 2) / 2)
-                    Circle().fill(Color.white).frame(width: 20, height: 20).position(x: w / 2, y: y)
+                    Circle().fill(Color.primary).frame(width: 20, height: 20).position(x: w / 2, y: y)
                 }
                 .frame(width: w, height: h)
                 .contentShape(Rectangle())

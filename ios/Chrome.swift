@@ -12,11 +12,11 @@ extension View {
             self.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
         } else {
             self.background(.ultraThinMaterial, in: shape)
-                .overlay(shape.stroke(Color.white.opacity(0.14), lineWidth: 0.5))
+                .overlay(shape.stroke(Color.primary.opacity(0.14), lineWidth: 0.5))
         }
         #else
         self.background(.ultraThinMaterial, in: shape)
-            .overlay(shape.stroke(Color.white.opacity(0.14), lineWidth: 0.5))
+            .overlay(shape.stroke(Color.primary.opacity(0.14), lineWidth: 0.5))
         #endif
     }
 }
@@ -93,7 +93,7 @@ struct MiniPlayer: View {
         HStack(spacing: 12) {
             Group {
                 if let c = vm.cover { Image(uiImage: c).resizable().scaledToFill() }
-                else { Color.white.opacity(0.12).overlay(Image(systemName: "music.note").opacity(0.7)) }
+                else { Color.primary.opacity(0.10).overlay(Image(systemName: "music.note").opacity(0.7)) }
             }
             .frame(width: 44, height: 44)
             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -228,7 +228,7 @@ struct ContentView: View {
                     Image(systemName: "backward.fill")
                         .font(.system(size: 22))
                         .frame(maxWidth: .infinity).frame(height: 58)
-                        .background(Color.white.opacity(0.18), in: Capsule())
+                        .background(Color.primary.opacity(0.12), in: Capsule())
                 }
                 Button { vm.togglePlay() } label: {
                     Image(systemName: vm.isPlaying ? "pause.fill" : "play.fill")
@@ -241,7 +241,7 @@ struct ContentView: View {
                     Image(systemName: "forward.fill")
                         .font(.system(size: 22))
                         .frame(maxWidth: .infinity).frame(height: 58)
-                        .background(Color.white.opacity(0.18), in: Capsule())
+                        .background(Color.primary.opacity(0.12), in: Capsule())
                 }
             }
             HStack {
@@ -249,8 +249,8 @@ struct ContentView: View {
                     Image(systemName: "quote.bubble")
                         .font(.system(size: 17, weight: .semibold))
                         .frame(width: 42, height: 42)
-                        .background(inlineLyrics ? Color.white : Color.white.opacity(0.16), in: Circle())
-                        .foregroundStyle(inlineLyrics ? Color.black : Color.white)
+                        .background(inlineLyrics ? vm.accentColor : Color.primary.opacity(0.12), in: Circle())
+                        .foregroundStyle(inlineLyrics ? Color.white : Color.primary)
                 }
                 Spacer()
                 HStack(spacing: 4) {
@@ -270,13 +270,13 @@ struct ContentView: View {
                     }
                 }
                 .padding(4)
-                .background(Color.white.opacity(0.14), in: Capsule())
+                .background(Color.primary.opacity(0.10), in: Capsule())
                 Spacer()
                 Button { withAnimation { tab = .eq } } label: {
                     Image(systemName: "slider.horizontal.3")
                         .font(.system(size: 17, weight: .semibold))
                         .frame(width: 42, height: 42)
-                        .background(Color.white.opacity(0.16), in: Circle())
+                        .background(Color.primary.opacity(0.12), in: Circle())
                 }
             }
         }
@@ -413,7 +413,7 @@ struct SettingsView: View {
                                         .font(.system(size: 12, weight: .semibold))
                                         .foregroundStyle(.red.opacity(0.9))
                                         .padding(7)
-                                        .background(Color.white.opacity(0.12), in: Circle())
+                                        .background(Color.primary.opacity(0.10), in: Circle())
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -427,7 +427,7 @@ struct SettingsView: View {
                         Spacer()
                         Text("\(lyricOffset > 0 ? "+" : "")\(Int(lyricOffset)) ms").opacity(0.6).monospacedDigit()
                     }
-                    Slider(value: $lyricOffset, in: -2000...2000, step: 50).tint(.white)
+                    Slider(value: $lyricOffset, in: -2000...2000, step: 50).tint(vm.accentColor)
                     Text("Dương: lời hiện sớm hơn · Âm: lời hiện muộn hơn").font(.caption).opacity(0.5)
                 }
 

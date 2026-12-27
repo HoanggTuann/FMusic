@@ -241,7 +241,7 @@ struct PlayerProgressBar: View {
                     Text(formatBadge)
                         .font(.system(size: 11, weight: .semibold))
                         .padding(.horizontal, 10).padding(.vertical, 3.5)
-                        .background(Color.white.opacity(0.14), in: Capsule())
+                        .background(Color.primary.opacity(0.10), in: Capsule())
                         .opacity(0.9)
                 }
                 Spacer()

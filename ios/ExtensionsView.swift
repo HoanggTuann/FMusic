@@ -12,7 +12,7 @@ struct ExtensionsView: View {
                         .font(.title2.bold())
                     Spacer()
                     if vm.extBusy {
-                        ProgressView().tint(.white)
+                        ProgressView().tint(vm.accentColor)
                     }
                 }
 
@@ -26,7 +26,7 @@ struct ExtensionsView: View {
                     Button("Tìm") { vm.searchExtensions(searchQuery) }
                         .font(.system(size: 13, weight: .bold))
                         .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(Color.white.opacity(0.2), in: Capsule())
+                        .background(vm.accentColor.opacity(0.24), in: Capsule())
                         .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 14).padding(.vertical, 10)
@@ -37,16 +37,16 @@ struct ExtensionsView: View {
                         Text("YouTube Music")
                             .font(.system(size: 12, weight: .semibold))
                             .padding(.horizontal, 12).padding(.vertical, 6)
-                            .background(vm.ytMusicDirectEnabled ? vm.accentColor : Color.white.opacity(0.14), in: Capsule())
-                            .foregroundStyle(.white)
+                            .background(vm.ytMusicDirectEnabled ? vm.accentColor : Color.primary.opacity(0.12), in: Capsule())
+                            .foregroundStyle(vm.ytMusicDirectEnabled ? Color.white : Color.primary)
                     }
                     .buttonStyle(.plain)
                     Button { vm.setExtSearchEnabled(!vm.extSearchEnabled) } label: {
                         Text("Extension")
                             .font(.system(size: 12, weight: .semibold))
                             .padding(.horizontal, 12).padding(.vertical, 6)
-                            .background(vm.extSearchEnabled ? vm.accentColor : Color.white.opacity(0.14), in: Capsule())
-                            .foregroundStyle(.white)
+                            .background(vm.extSearchEnabled ? vm.accentColor : Color.primary.opacity(0.12), in: Capsule())
+                            .foregroundStyle(vm.extSearchEnabled ? Color.white : Color.primary)
                     }
                     .buttonStyle(.plain)
                     Spacer()
@@ -84,7 +84,7 @@ struct ExtensionsView: View {
                                 Text("Phát")
                                     .font(.system(size: 12, weight: .bold))
                                     .padding(.horizontal, 10).padding(.vertical, 5)
-                                    .background(Color.white.opacity(0.2), in: Capsule())
+                                    .background(vm.accentColor.opacity(0.24), in: Capsule())
                             }
                             .padding(14)
                             .glassBackground(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
