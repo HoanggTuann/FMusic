@@ -1584,10 +1584,10 @@ void PlayerWidget::drawTexts(QPainter& p) {
         const double bw = std::min(tw, fm.horizontalAdvance(formatBadge_) + 20.0);
         const QRectF pill(cx - bw / 2.0, titleY_ + tf.pixelSize() * 1.45 + af.pixelSize() * 1.38, bw, 19);
         p.setPen(Qt::NoPen);
-        p.setBrush(QColor(255, 255, 255, 26));
+        p.setBrush(lightMode_ ? QColor(0, 0, 0, 18) : QColor(255, 255, 255, 26));
         p.drawRoundedRect(pill, 9.5, 9.5);
         p.setFont(bf);
-        p.setPen(QColor(255, 255, 255, 185));
+        p.setPen(lightMode_ ? QColor(28, 32, 42, 220) : QColor(255, 255, 255, 200));
         p.drawText(pill, Qt::AlignCenter, formatBadge_);
         p.setBrush(Qt::NoBrush);
     }
@@ -1603,27 +1603,27 @@ void PlayerWidget::drawProgress(QPainter& p) {
     const double cy = progRect_.center().y(), h = progThick_;
     const QRectF track(progRect_.left(), cy - h / 2, progRect_.width(), h);
     p.setPen(Qt::NoPen);
-    p.setBrush(QColor(255, 255, 255, 64));
+    p.setBrush(lightMode_ ? QColor(0, 0, 0, 38) : QColor(255, 255, 255, 64));
     p.drawRoundedRect(track, h / 2, h / 2);
     QRectF fill = track;
     fill.setWidth(std::max(h, track.width() * frac));
     if (frac > 0) {
         QColor acc = accentColor();
-        acc.setAlpha(235);
+        acc.setAlpha(240);
         p.setBrush(acc);
         p.drawRoundedRect(fill, h / 2, h / 2);
     }
     QFont f("Segoe UI");
     f.setPixelSize(12);
     p.setFont(f);
-    p.setPen(QColor(255, 255, 255, 140));
+    p.setPen(lightMode_ ? QColor(45, 50, 62, 210) : QColor(255, 255, 255, 160));
     p.drawText(QRectF(track.left(), cy + 10, 80, 18), Qt::AlignLeft, formatTime(pos));
     p.drawText(QRectF(track.right() - 80, cy + 10, 80, 18), Qt::AlignRight,
                dur > 0 ? "-" + formatTime(dur - pos) : QString("-:--"));
 }
 
 void PlayerWidget::drawControls(QPainter& p) {
-    const QColor col(255, 255, 255, 235);
+    const QColor col = lightMode_ ? QColor(24, 28, 36, 240) : QColor(255, 255, 255, 235);
     p.setPen(QPen(col, 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     p.setBrush(col);
 
@@ -1841,16 +1841,18 @@ void PlayerWidget::drawLyrics(QPainter& p) {
     if (int(in.width()) != lyricLayoutW_) layoutLyrics(in.width());
 
     // Header + nút bật/tắt phiên âm [文A]
-    p.setPen(QColor(255, 255, 255, 240));
+    const QColor fg = lightMode_ ? QColor(20, 22, 28, 240) : QColor(255, 255, 255, 240);
+    const QColor fgSub = lightMode_ ? QColor(70, 76, 90, 200) : QColor(255, 255, 255, 160);
+    p.setPen(fg);
     p.setFont(uiFont(20, true));
     p.drawText(QRectF(in.left(), in.top(), in.width() * 0.6, 32), Qt::AlignLeft | Qt::AlignVCenter,
                QStringLiteral("Lời bài hát"));
     lyricTranslitRect_ = QRectF(in.right() - 88, in.top() + 2, 88, 28);
     p.setPen(Qt::NoPen);
-    p.setBrush(setShowTranslit_ ? QColor(255, 255, 255, 235) : QColor(255, 255, 255, 38));
+    p.setBrush(setShowTranslit_ ? accentColor() : (lightMode_ ? QColor(0, 0, 0, 24) : QColor(255, 255, 255, 38)));
     p.drawRoundedRect(lyricTranslitRect_, 14, 14);
     p.setBrush(Qt::NoBrush);
-    p.setPen(setShowTranslit_ ? QColor(18, 18, 24) : QColor(255, 255, 255, 220));
+    p.setPen(setShowTranslit_ ? Qt::white : fg);
     p.setFont(uiFontWeight(12, QFont::Bold));
     p.drawText(lyricTranslitRect_, Qt::AlignCenter, QStringLiteral("文A Phiên âm"));
 
@@ -1915,11 +1917,13 @@ void PlayerWidget::drawLyrics(QPainter& p) {
 void PlayerWidget::drawQueue(QPainter& p) {
     const QRectF in = panelInner();
     const QVector<int> vis = filteredQueueIndices();
-    p.setPen(QColor(255, 255, 255, 240));
+    const QColor fg = lightMode_ ? QColor(20, 22, 28, 240) : QColor(255, 255, 255, 240);
+    const QColor fgSub = lightMode_ ? QColor(70, 76, 90, 200) : QColor(255, 255, 255, 130);
+    p.setPen(fg);
     p.setFont(uiFont(20, true));
     p.drawText(QRectF(in.left(), in.top(), in.width() * 0.42, 30), Qt::AlignLeft | Qt::AlignVCenter,
                QStringLiteral("Danh sách phát"));
-    p.setPen(QColor(255, 255, 255, 120));
+    p.setPen(fgSub);
     p.setFont(uiFont(12));
     const QString countTxt = queueFilter_.isEmpty()
         ? QString("%1 bài").arg(playlist_.size())
@@ -1928,10 +1932,10 @@ void PlayerWidget::drawQueue(QPainter& p) {
 
     auto pill = [&](const QRectF& r, const QString& text, bool active = false) {
         p.setPen(Qt::NoPen);
-        p.setBrush(active ? QColor(255, 255, 255, 225) : QColor(255, 255, 255, 45));
+        p.setBrush(active ? accentColor() : (lightMode_ ? QColor(0, 0, 0, 22) : QColor(255, 255, 255, 45)));
         p.drawRoundedRect(r, 14, 14);
         p.setBrush(Qt::NoBrush);
-        p.setPen(active ? QColor(18, 18, 24) : QColor(255, 255, 255, 230));
+        p.setPen(active ? Qt::white : fg);
         p.setFont(uiFont(12, true));
         p.drawText(r, Qt::AlignCenter, text);
     };
@@ -1941,7 +1945,7 @@ void PlayerWidget::drawQueue(QPainter& p) {
 
     const double top = listTop();
     if (playlist_.isEmpty() || vis.isEmpty()) {
-        p.setPen(QColor(255, 255, 255, 130));
+        p.setPen(fgSub);
         p.setFont(uiFont(14));
         p.drawText(QRectF(in.left(), top, in.width(), 120), Qt::AlignCenter | Qt::TextWordWrap,
                    playlist_.isEmpty()
@@ -1959,12 +1963,14 @@ void PlayerWidget::drawQueue(QPainter& p) {
         if (r.bottom() < top || r.top() > in.bottom()) continue;
         const Track& t = playlist_[i];
         if (i == index_ || i == hoverRow_) {
+            QColor rowBg = accentColor();
+            rowBg.setAlpha(i == index_ ? (lightMode_ ? 48 : 56) : (lightMode_ ? 22 : 24));
             p.setPen(Qt::NoPen);
-            p.setBrush(QColor(255, 255, 255, i == index_ ? 48 : 22));
+            p.setBrush(rowBg);
             p.drawRoundedRect(r, 10, 10);
             p.setBrush(Qt::NoBrush);
         }
-        p.setPen(QColor(255, 255, 255, i == index_ ? 240 : 120));
+        p.setPen(i == index_ ? accentColor() : fgSub);
         if (i == index_) {
             QFont sf("Segoe UI Symbol"); sf.setPixelSize(16); p.setFont(sf);
             p.drawText(QRectF(r.left() + 6, r.top(), 28, r.height()), Qt::AlignCenter, QStringLiteral("♪"));
@@ -1975,16 +1981,16 @@ void PlayerWidget::drawQueue(QPainter& p) {
 
         const double tw = r.width() - 40 - 56;
         p.setFont(uiFont(15, true));
-        p.setPen(QColor(255, 255, 255, i == index_ ? 255 : 225));
+        p.setPen(i == index_ ? fg : fg);
         p.drawText(QRectF(r.left() + 40, r.top() + 8, tw, 22), Qt::AlignLeft | Qt::AlignVCenter,
                    fmTitle.elidedText(t.title, Qt::ElideRight, int(tw)));
         p.setFont(uiFont(13));
-        p.setPen(QColor(255, 255, 255, 125));
+        p.setPen(fgSub);
         p.drawText(QRectF(r.left() + 40, r.top() + 30, tw, 18), Qt::AlignLeft | Qt::AlignVCenter,
                    fmArtist.elidedText(t.artist, Qt::ElideRight, int(tw)));
 
         p.setFont(uiFont(12));
-        p.setPen(QColor(255, 255, 255, 110));
+        p.setPen(fgSub);
         p.drawText(QRectF(r.right() - 56, r.top(), 52, r.height()), Qt::AlignRight | Qt::AlignVCenter,
                    t.duration > 0 ? formatTime(t.duration) : QStringLiteral("--:--"));
     }
@@ -1996,8 +2002,10 @@ void PlayerWidget::drawEq(QPainter& p) {
     const QRectF in = panelInner();
     Equalizer& eq = player_.eq();
     const bool on = eq.enabled();
+    const QColor fg = lightMode_ ? QColor(20, 22, 28, 240) : QColor(255, 255, 255, 240);
+    const QColor acc = accentColor();
 
-    p.setPen(QColor(255, 255, 255, 240));
+    p.setPen(fg);
     p.setFont(uiFont(20, true));
     p.drawText(QRectF(in.left(), in.top(), in.width() * 0.4, 34), Qt::AlignLeft | Qt::AlignVCenter,
                QStringLiteral("Equalizer"));
@@ -2008,9 +2016,9 @@ void PlayerWidget::drawEq(QPainter& p) {
     for (int m = 0; m < 2; ++m) {
         const bool active = (m == 0 ? eqBandCount_ == 10 : eqBandCount_ == 20);
         p.setPen(Qt::NoPen);
-        p.setBrush(active ? QColor(255, 255, 255, 235) : QColor(255, 255, 255, 36));
+        p.setBrush(active ? acc : (lightMode_ ? QColor(0, 0, 0, 22) : QColor(255, 255, 255, 36)));
         p.drawRoundedRect(eqModeRects_[m], 13, 13);
-        p.setPen(active ? QColor(18, 18, 24) : QColor(255, 255, 255, 215));
+        p.setPen(active ? Qt::white : fg);
         p.setFont(uiFont(11, true));
         p.drawText(eqModeRects_[m], Qt::AlignCenter, m == 0 ? QStringLiteral("10 dải") : QStringLiteral("20 dải"));
     }
@@ -2018,7 +2026,7 @@ void PlayerWidget::drawEq(QPainter& p) {
     // Công tắc bật/tắt
     const QRectF sw = eqToggleRect();
     p.setPen(Qt::NoPen);
-    p.setBrush(on ? QColor(52, 199, 89) : QColor(255, 255, 255, 70));
+    p.setBrush(on ? acc : (lightMode_ ? QColor(0, 0, 0, 48) : QColor(255, 255, 255, 70)));
     p.drawRoundedRect(sw, sw.height() / 2, sw.height() / 2);
     p.setBrush(Qt::white);
     p.drawEllipse(QPointF(on ? sw.right() - sw.height() / 2 : sw.left() + sw.height() / 2, sw.center().y()),
@@ -2031,10 +2039,10 @@ void PlayerWidget::drawEq(QPainter& p) {
         const QRectF r = presetRect(i);
         const bool act = (i == eqPreset_);
         p.setPen(Qt::NoPen);
-        p.setBrush(act ? QColor(255, 255, 255, 235) : QColor(255, 255, 255, 38));
+        p.setBrush(act ? acc : (lightMode_ ? QColor(0, 0, 0, 22) : QColor(255, 255, 255, 38)));
         p.drawRoundedRect(r, 14, 14);
         p.setBrush(Qt::NoBrush);
-        p.setPen(act ? QColor(20, 20, 24) : QColor(255, 255, 255, 220));
+        p.setPen(act ? Qt::white : fg);
         p.drawText(r, Qt::AlignCenter, QString::fromUtf8(Equalizer::presetName(i)));
     }
 
