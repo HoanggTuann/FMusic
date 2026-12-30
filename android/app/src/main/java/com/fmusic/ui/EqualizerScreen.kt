@@ -400,7 +400,7 @@ private fun EQCurveCanvas(
         modifier = Modifier
             .fillMaxWidth()
             .height(68.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
             .background(Color.White.copy(alpha = 0.08f))
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
@@ -437,7 +437,7 @@ private fun EQCurveCanvas(
         drawPath(
             linePath,
             color = accent.copy(alpha = if (enabled) 0.95f else 0.45f),
-            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.5f, cap = StrokeCap.Round)
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.5f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
         )
     }
 }
