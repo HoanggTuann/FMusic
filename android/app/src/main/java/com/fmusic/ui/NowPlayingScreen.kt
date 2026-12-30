@@ -419,7 +419,7 @@ private fun AudioAnalyzerDialog(vm: PlayerViewModel, onDismiss: () -> Unit) {
                                 val y = midY - scopeSamples[i].coerceIn(-1f, 1f) * (size.height * 0.42f)
                                 if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                             }
-                            drawPath(path, color = theme.accent, style = Stroke(width = 3f, cap = StrokeCap.Round))
+                            drawPath(path, color = theme.accent, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f, cap = StrokeCap.Round))
                         }
                     }
                 }
