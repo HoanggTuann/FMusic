@@ -1,39 +1,44 @@
-# FMusic — Apple Music-Style Audio Player (v1.1)
+# FMusic — Apple Music-Style Audio Player (v1.4.2)
 
-A high-performance, cross-platform audio player leveraging a shared C++ core for decoding and real-time DSP, coupled with native GUI frontends for **Windows (Qt6)**, **iOS (SwiftUI)**, and **Android (Jetpack Compose + JNI)**.
+A high-performance, cross-platform audio player leveraging a shared C++17 core for decoding (**FFmpeg** & **BASS Audio Library** editions) and real-time DSP, coupled with native GUI frontends for **Windows (Qt6)**, **iOS (SwiftUI)**, and **Android (Jetpack Compose + JNI)**.
 
 ---
 
-## 🌟 What's New in v1.1
+## 🌟 Changelog by Version
 
-1. **🎚️ Dynamic Sample Rate Switching**:
-   - Runtime sample rate switching (44.1 kHz, 48 kHz, 96 kHz) on Windows, iOS, and Android.
-   - Core recalculates biquad equalizer coefficients, FFT bin mapping, and reinitializes FFmpeg resamplers (`SwrContext`).
-2. **🤖 Android Native Support**:
-   - Built with **Kotlin + Jetpack Compose + C++ JNI bridge**.
-   - `AudioTrack` float32 streaming pipeline, lock screen `MediaSession`, background playback service.
-   - 96-bar radial spectrum visualizer & ambient dynamic blurred background.
-3. **💾 Smart Playlist Saving (.fpl)**:
-   - Save playlists without duplicating/copying audio files on Windows, Android, and iOS.
-   - Plain text `.fpl` format referencing file paths directly; drag & drop support, `Ctrl+S` shortcut.
-4. **🌐 Streaming Support**:
-   - Stream audio directly via Localhost (`http://localhost:...`) or remote direct URLs (HTTP/HTTPS, Google Drive direct media links).
-   - FFmpeg network streaming enabled (`avformat_network_init`).
-5. **✨ Silky Smooth 60 FPS Animations**:
-   - Overhauled motion smoothing with delta-time lerp for album art scale, volume, and panel sliding.
-   - Eliminates stutter and frame drops across UI state transitions.
-6. **🧹 Clean Interface**:
-   - Removed redundant top "+" button in favor of unified "Thêm" (Add) actions inside the Queue panel.
-7. **🔒 Background Playback on iOS**:
-   - Continuous audio playback when screen is locked or turned off.
-   - Automatic handling of audio interruptions (phone calls, Siri) and route changes (headphone disconnect).
-8. **🌊 iOS-Equivalent Ambient Blur on Windows**:
-   - Upgraded backdrop blur from 40x40 to **120x120** with deep 3-pass Gaussian approximation.
-   - Matched iOS color profile (+50% saturation, -12% brightness) with smooth dual-layer counter-rotating ambient motion.
-9. **🔤 Intuitive Navigation Order**:
-   - Reordered tabs to standard workflow: `[Đang phát]` ➔ `[Lời]` ➔ `[Danh sách]` ➔ `[EQ]` ➔ `[Cài đặt]`.
-10. **🎛️ Equalizer Presets & Export (.feq)**:
-    - Save custom 10-band EQ presets and export/import them as human-readable `.FEQ` (JSON) files.
+### v1.4.2
+- **System Notification Sync**: Full playback state & metadata synchronization with iOS Control Center / Lock Screen (`MPNowPlayingInfoCenter`), Android `Notification.MediaStyle` + `MediaSession`, and Windows SMTC.
+- **Audio Analyzer Suite (`...` button)**: Added a `...` menu button next to the track title (above the progress bar) on Windows, Android, and iOS featuring:
+  - **Spectrum Analyzer**: Fixed EQ-style frequency bands (10 / 20 bands, 20 Hz – 20 kHz / 48 kHz).
+  - **Spectrogram**: Real-time color-mapped waterfall from 20 Hz to 20 kHz (up to 48 kHz at 96 kHz sample rate).
+  - **Scope**: Real-time waveform oscilloscope.
+- **UI & Dock Polish**:
+  - Windows: Refined iOS-inspired rounded UI, floating rounded dock, and collapsible dock toggled by the rounded-square `FM` icon button.
+  - Vivid/darker dock icons across Windows, Android, and iOS, plus improved Light Mode button contrast on iOS.
+
+### v1.4.0
+- **Light / Dark Mode & 10 Accent Palettes**: Cross-platform Light/Dark theme toggle (with Win32 DWM titlebar sync on Windows) and 10 accent color palettes applied to dock, buttons, progress bar, and option cards.
+- **Exact-Second Resume on Launch**: Saves the active track, exact playback position (in seconds), and play/pause state on exit/background and resumes seamlessly on reopen.
+- **Direct YouTube Music & Bot Verification**: Built-in free YouTube Music search & highest-kbps audio streaming with local stream caching, plus in-app YouTube Music verification (WebView on iOS/Android, Cookie support on Windows) and independent toggles for YouTube Music / Extension search.
+- **Non-Repeating Shuffle**: Cycle-based shuffle anchored on the current track so songs never repeat until the full cycle finishes.
+- **Accurate Format Detection & Dedicated BASS Installer**: Displays actual codec (`FLAC`, `ALAC`, `AAC`, `OPUS`, etc.) instead of `COREAUDIO`, and adds `FMusic-BASS-Setup-1.4.0.exe` / `Build Windows BASS Installer` workflow.
+
+### v1.3.1
+- **Extension Engine & Streaming Fixes**: Fixed QuickJS prelude syntax errors, added `.sflx` / `fetch()` / `file.download` support for SpotiFLAC-style extensions, and added local stream caching before playback.
+- **Mobile UI & Lyrics**: Simplified mobile dock to 4 tabs (`Đang phát`, `Danh sách`, `Tìm kiếm`, `Cài đặt`), moved Sample Rate into EQ, moved Extensions (`Tiện ích`) with circular `+` into Settings, rounded iOS artwork without bass bounce, and expanded Unicode Unihan Kanji/Hanzi transliteration.
+
+### v1.3
+- **Independent Cover / Spectrum & Artwork Zoom**: Toggle cover art and radial spectrum independently, plus smooth zoom in/out on play/pause.
+- **Non-Latin Lyric Transliteration**: Automatic Romaji/Pinyin/Romanization sub-line with bolder typography and `文A` toggle.
+- **20-Band Equalizer & Extensions**: Added 20-band EQ mode and `.spotiflac-ext` / GitHub repository extension importer.
+- **BASS Audio Library Edition**: Added parallel `FMusic-BASS` builds across Windows (`BASSWASAPI.dll`), Android, and iOS.
+
+### v1.2
+- **Windows Screen-Off Stability**: Prevented Windows EcoQoS/power throttling stutter when the display turns off while keeping audio playback smooth.
+- **GitHub Actions Auto-Release**: Automated multi-platform builds and GitHub Release publishing.
+
+### v1.1
+- **Dynamic Sample Rate (44.1 / 48 / 96 kHz)**, **Android Compose + JNI support**, **Smart Playlists (`.fpl`)**, **HTTP/HTTPS Streaming**, **60 FPS Animations**, **iOS Background Playback**, **120x120 Ambient Blur**, and **EQ Presets (`.feq`)**.
 
 ---
 
@@ -123,6 +128,6 @@ C:\Qt\6.7.2\msvc2019_64\bin\windeployqt.exe build\Release\FMusic.exe
 3. Open `FMusic.xcodeproj` in Xcode and run on device or simulator.
 
 ### 3. Android Deployment (Android Studio / Gradle)
-1. Open the `andr/` directory in Android Studio (Giraffe+ / Ladybug+).
+1. Open the `android/` directory in Android Studio (Giraffe+ / Ladybug+).
 2. Ensure Android NDK (r25+) and CMake (3.22+) are installed.
-3. Build & Run: `./gradlew assembleDebug` or run directly on device.
+3. Build & Run: `./gradlew assembleFfmpegDebug` or `./gradlew assembleBassDebug` (or run directly on device).
