@@ -68,10 +68,10 @@ struct GlassTabBar: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
-                    .foregroundStyle(isSelected ? accent : accent.opacity(0.58))
+                    .foregroundStyle(isSelected ? accent : accent.opacity(0.78))
                     .background {
                         if isSelected {
-                            Capsule().fill(accent.opacity(0.24)).matchedGeometryEffect(id: "selection", in: ns)
+                            Capsule().fill(accent.opacity(0.28)).matchedGeometryEffect(id: "selection", in: ns)
                         }
                     }
                 }
@@ -206,14 +206,28 @@ struct ContentView: View {
             .animation(.easeInOut(duration: 0.24), value: inlineLyrics)
 
             VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(vm.title).font(.system(size: 23, weight: .heavy)).lineLimit(1)
-                    Text(vm.artist).font(.system(size: 16, weight: .medium)).opacity(0.72).lineLimit(1)
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(vm.title).font(.system(size: 23, weight: .heavy)).lineLimit(1)
+                        Text(vm.artist).font(.system(size: 16, weight: .medium)).opacity(0.72).lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Button { vm.analyzerOpen = true } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 15, weight: .bold))
+                            .frame(width: 34, height: 34)
+                            .background(vm.accentColor.opacity(0.22), in: Circle())
+                            .foregroundStyle(vm.accentColor)
+                    }
+                    .buttonStyle(.plain)
                 }
                 PlayerProgressBar(position: vm.position, duration: vm.duration, formatBadge: vm.audioFormatBadge, accent: vm.accentColor) {
                     vm.seek($0)
                 }
                 controls
+            }
+            .sheet(isPresented: $vm.analyzerOpen) {
+                AudioAnalyzerSheet(vm: vm)
             }
             .padding(.horizontal, 24)
             .padding(.top, 8)
@@ -438,11 +452,11 @@ struct SettingsView: View {
                 }
 
                 card {
-                    Text("Phiên bản: 1.4.0").font(.system(size: 16, weight: .bold))
+                    Text("Phiên bản: 1.4.2").font(.system(size: 16, weight: .bold))
                     Text("Trình giải mã: \(vm.backendName)").font(.system(size: 14, weight: .semibold)).opacity(0.88)
                     Text("GitHub: https://github.com/HoanggTuann/FMusic\nMã nguồn mở đa nền tảng (Windows · Android · iOS)")
                         .font(.footnote).opacity(0.65)
-                    Text("Cập nhật v1.4.0: Đồng bộ thông báo iOS, hiển thị đúng định dạng FLAC/ALAC, giao diện Sáng/Tối & phối màu, phát tiếp theo giây khi mở lại, tìm kiếm YouTube Music trực tiếp (kbps cao nhất) và bật/tắt tìm kiếm Extension.")
+                    Text("Cập nhật v1.4.2: Đồng bộ thông báo, đậm icon dock, thêm nút \"...\" với Spectrum Analyzer, Spectrogram (20Hz-20kHz/48kHz) và Scope.")
                         .font(.footnote).opacity(0.72)
                 }
             }

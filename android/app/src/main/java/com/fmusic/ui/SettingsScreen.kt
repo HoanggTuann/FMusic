@@ -431,7 +431,7 @@ fun SettingsScreen(vm: PlayerViewModel) {
         // Card 5: Thong tin ung dung theo mau chuan
         GlassCard {
             Text(
-                text = "Phiên bản: 1.4.0",
+                text = "Phiên bản: 1.4.2",
                 color = theme.textPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold
@@ -449,7 +449,7 @@ fun SettingsScreen(vm: PlayerViewModel) {
                 lineHeight = 18.sp
             )
             Text(
-                text = "Cập nhật v1.4.0: Giao diện Sáng/Tối & phối màu đa nền tảng, phát tiếp theo giây khi mở lại, nghe trực tiếp YouTube Music (kbps cao nhất) và bật/tắt tìm kiếm Extension.",
+                text = "Cập nhật v1.4.2: Đồng bộ thông báo hệ thống, đậm icon dock, thêm nút \"...\" với Spectrum Analyzer, Spectrogram (20Hz-20kHz/48kHz) và Scope.",
                 color = theme.textSecondary,
                 fontSize = 12.5.sp,
                 lineHeight = 18.sp

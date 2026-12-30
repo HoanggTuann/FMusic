@@ -213,27 +213,48 @@ fun NowPlayingScreen(
                 .padding(top = 6.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.Start,
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = title,
-                    color = Color.White,
-                    fontSize = 23.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = artist,
-                    color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = title,
+                        color = Color.White,
+                        fontSize = 23.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = artist,
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(LocalFMusicTheme.current.accent.copy(alpha = 0.24f))
+                        .clickable { vm.setAnalyzerOpen(true) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "•••",
+                        color = LocalFMusicTheme.current.accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
             }
 
             PlayerProgressSection(vm = vm, formatBadge = formatBadge)
@@ -246,6 +267,163 @@ fun NowPlayingScreen(
                 onOpenQueue = onOpenQueue,
                 onOpenEq = onOpenEq
             )
+        }
+    }
+
+    val analyzerOpen by vm.analyzerOpen.collectAsState()
+    if (analyzerOpen) {
+        AudioAnalyzerDialog(vm = vm, onDismiss = { vm.setAnalyzerOpen(false) })
+    }
+}
+
+@Composable
+private fun AudioAnalyzerDialog(vm: PlayerViewModel, onDismiss: () -> Unit) {
+    val theme = LocalFMusicTheme.current
+    val maxFreqPref by vm.analyzerMaxFreq.collectAsState()
+    val sampleRate by vm.sampleRate.collectAsState()
+    val bandCount by vm.analyzerBandCount.collectAsState()
+    val fixedBands by vm.fixedBands.collectAsState()
+    val scopeSamples by vm.scopeSamples.collectAsState()
+    val spectro by vm.spectrogram.collectAsState()
+    var mode by remember { mutableStateOf(0) } // 0=Spectrum, 1=Spectrogram, 2=Scope
+    val effectiveMax = if (maxFreqPref > 20000f && sampleRate >= 96000) 48000 else 20000
+
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(420.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xFF14161D))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Phân tích âm thanh", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Đóng",
+                    color = theme.accent,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable { onDismiss() }
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                listOf("Spectrum", "Spectrogram", "Scope").forEachIndexed { idx, label ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (mode == idx) theme.accent else Color.White.copy(alpha = 0.12f))
+                            .clickable { mode = idx }
+                            .padding(vertical = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Dải: 20 Hz - ${if (effectiveMax >= 48000) "48 kHz" else "20 kHz"}", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (mode == 0) {
+                        Text(
+                            "${bandCount} dải",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(theme.accent.copy(alpha = 0.3f))
+                                .clickable { vm.toggleAnalyzerBandCount() }
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                    Text(
+                        if (maxFreqPref > 20000f) "48 kHz" else "20 kHz",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (maxFreqPref > 20000f) theme.accent else Color.White.copy(alpha = 0.16f))
+                            .clickable { vm.toggleAnalyzerMaxFreq() }
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.Black.copy(alpha = 0.85f))
+                    .padding(10.dp)
+            ) {
+                when (mode) {
+                    0 -> {
+                        val cnt = fixedBands.size.coerceAtLeast(1)
+                        val step = size.width / cnt
+                        val barW = (step - 4f).coerceAtLeast(4f)
+                        for (i in 0 until cnt) {
+                            val v = fixedBands[i].coerceIn(0f, 1f)
+                            val h = (v * size.height).coerceAtLeast(4f)
+                            drawRoundRect(
+                                color = theme.accent,
+                                topLeft = Offset(i * step + 2f, size.height - h),
+                                size = androidx.compose.ui.geometry.Size(barW, h),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f, 4f)
+                            )
+                        }
+                    }
+                    1 -> {
+                        if (spectro.isNotEmpty()) {
+                            val cols = spectro.size
+                            val bins = spectro[0].size.coerceAtLeast(1)
+                            val colW = size.width / 72f.coerceAtLeast(cols.toFloat())
+                            val rowH = size.height / bins
+                            for (xIdx in spectro.indices) {
+                                val col = spectro[xIdx]
+                                for (bIdx in col.indices) {
+                                    val v = col[bIdx].coerceIn(0f, 1f)
+                                    if (v > 0.02f) {
+                                        val hue = ((0.68f - v * 0.65f).coerceAtLeast(0f)) * 360f
+                                        drawRect(
+                                            color = Color.hsv(hue, 0.9f, 0.25f + v * 0.75f),
+                                            topLeft = Offset(xIdx * colW, size.height - (bIdx + 1) * rowH),
+                                            size = androidx.compose.ui.geometry.Size(colW + 1f, rowH + 1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    else -> {
+                        val midY = size.height / 2f
+                        drawLine(Color.White.copy(alpha = 0.2f), Offset(0f, midY), Offset(size.width, midY), strokeWidth = 1.5f)
+                        if (scopeSamples.size > 1) {
+                            val path = androidx.compose.ui.graphics.Path()
+                            for (i in scopeSamples.indices) {
+                                val x = i.toFloat() / (scopeSamples.size - 1) * size.width
+                                val y = midY - scopeSamples[i].coerceIn(-1f, 1f) * (size.height * 0.42f)
+                                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                            }
+                            drawPath(path, color = theme.accent, style = Stroke(width = 3f, cap = StrokeCap.Round))
+                        }
+                    }
+                }
+            }
         }
     }
 }

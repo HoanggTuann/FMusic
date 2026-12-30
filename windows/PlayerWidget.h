@@ -99,7 +99,7 @@ private:
     struct Track { QString path, title, artist; double duration = 0.0; bool probed = false; };
     struct EqGeom { double left, top, h, colW; };
     // TASK 3: Nav order — 0=NowPlaying, 1=Lyrics, 2=Queue, 3=EQ, 4=Extensions, 5=Settings
-    enum class Panel { None, Lyrics, Queue, Eq, Extensions, Settings };
+    enum class Panel { None, Lyrics, Queue, Eq, Extensions, Settings, Analyzer };
 
     // --- phát nhạc / danh sách ---
     void loadIndex(int i, bool autoplay);
@@ -172,6 +172,7 @@ private:
     void drawQueue(QPainter& p);
     void drawEq(QPainter& p);
     void drawExtensions(QPainter& p);
+    void drawAnalyzer(QPainter& p);
 
     void initExtensions();
     void refreshExtensions();
@@ -238,6 +239,15 @@ private:
 
     // layout
     double mainX_ = 0.0, mainW_ = 0.0, titleY_ = 0.0;
+
+    bool dockCollapsed_ = false;
+    float dockAnim_ = 1.f;
+    QRectF fmusicBtnRect_, analyzerBtnRect_;
+    int analyzerMode_ = 0;      // 0=Spectrum, 1=Spectrogram, 2=Scope
+    int analyzerBandCount_ = 20;
+    float analyzerMaxFreq_ = 20000.f;
+    QVector<QVector<float>> spectroHistory_;
+    QRectF analyzerTabRects_[3], analyzerBandRect_, analyzerFreqRect_;
 
     // cài đặt
     bool setAmbient_ = true, setShowCover_ = true, setSpectrum_ = true, setCoverZoom_ = true, setShowTranslit_ = true;

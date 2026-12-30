@@ -92,6 +92,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Gọi từ main thread (~60 Hz): ghi `count` giá trị 0..1 vào `bands`, trả về mức bass 0..1.
 - (float)copySpectrum:(float *)bands count:(NSInteger)count;
+- (void)copyFixedBands:(float *)out count:(NSInteger)count maxFreq:(float)maxFreq;
+- (void)copySpectrogram:(float *)out bins:(NSInteger)bins maxFreq:(float)maxFreq;
+- (void)copyScope:(float *)out count:(NSInteger)count;
 
 // ----- Equalizer 10 / 20 băng tần -----
 @property (nonatomic, assign) BOOL eqEnabled;

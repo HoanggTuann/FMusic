@@ -160,3 +160,21 @@ float Player::spectrum(float* bands) {
     if (!playing_) analyzer_.reset();                         // tạm dừng -> thanh sóng hạ dần về 0
     return analyzer_.compute(bands);
 }
+
+void Player::analyzerFixedBands(float* out, int count, float maxFreqHz) {
+    if (!playing_) analyzer_.reset();
+    analyzer_.computeFixedBands(out, count, maxFreqHz);
+}
+
+void Player::spectrogramSlice(float* out, int bins, float maxFreqHz) {
+    if (!playing_) analyzer_.reset();
+    analyzer_.computeSpectrogram(out, bins, 20.f, maxFreqHz);
+}
+
+void Player::scopeSamples(float* out, int count) {
+    if (!playing_) {
+        if (out && count > 0) std::memset(out, 0, size_t(count) * sizeof(float));
+        return;
+    }
+    analyzer_.copyScope(out, count);
+}

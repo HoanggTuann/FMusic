@@ -350,3 +350,145 @@ struct EQBandSlider: View {
         .frame(maxWidth: .infinity)
     }
 }
+
+// MARK: - Audio Analyzer Sheet (Spectrum Analyzer / Spectrogram 20Hz-48kHz / Scope)
+struct AudioAnalyzerSheet: View {
+    @ObservedObject var vm: PlayerViewModel
+    @ObservedObject var spectrum: SpectrumModel
+    @State private var mode = 0 // 0: Spectrum Analyzer, 1: Spectrogram, 2: Scope
+
+    init(vm: PlayerViewModel) {
+        self.vm = vm
+        self.spectrum = vm.spectrum
+    }
+
+    private var effectiveMaxFreq: Int {
+        (vm.analyzerMaxFreq > 20000 && vm.sampleRate >= 96000) ? 48000 : 20000
+    }
+
+    var body: some View {
+        NavigationView {
+            VStack(spacing: 14) {
+                Picker("Chế độ", selection: $mode) {
+                    Text("Spectrum").tag(0)
+                    Text("Spectrogram").tag(1)
+                    Text("Scope").tag(2)
+                }
+                .pickerStyle(.segmented)
+
+                HStack(spacing: 8) {
+                    Text("Dải: 20 Hz – \(effectiveMaxFreq >= 48000 ? "48 kHz" : "20 kHz")")
+                        .font(.caption.weight(.semibold))
+                        .opacity(0.78)
+                    Spacer()
+                    if mode == 0 {
+                        Button(vm.analyzerBandCount == 20 ? "20 dải" : "10 dải") {
+                            vm.analyzerBandCount = (vm.analyzerBandCount == 20 ? 10 : 20)
+                        }
+                        .font(.caption.weight(.bold))
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(vm.accentColor.opacity(0.24), in: Capsule())
+                    }
+                    Button(vm.analyzerMaxFreq > 20000 ? "48 kHz" : "20 kHz") {
+                        vm.analyzerMaxFreq = (vm.analyzerMaxFreq > 20000 ? 20000 : 48000)
+                    }
+                    .font(.caption.weight(.bold))
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background((vm.analyzerMaxFreq > 20000 ? vm.accentColor : Color.primary.opacity(0.14)), in: Capsule())
+                    .foregroundStyle(vm.analyzerMaxFreq > 20000 ? Color.white : Color.primary)
+                }
+
+                Group {
+                    if mode == 0 {
+                        fixedSpectrumView
+                    } else if mode == 1 {
+                        spectrogramView
+                    } else {
+                        scopeView
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black.opacity(0.86), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+            .padding(16)
+            .navigationTitle("Phân tích âm thanh")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Xong") { vm.analyzerOpen = false }
+                }
+            }
+        }
+    }
+
+    private var fixedSpectrumView: some View {
+        let bands = spectrum.fixedBands
+        return VStack(spacing: 6) {
+            GeometryReader { geo in
+                let count = max(1, bands.count)
+                let colW = geo.size.width / CGFloat(count)
+                HStack(alignment: .bottom, spacing: 3) {
+                    ForEach(0..<count, id: \.self) { i in
+                        let v = CGFloat(min(max(bands[i], 0), 1))
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(LinearGradient(colors: [vm.accentColor, vm.accentColor.opacity(0.45)], startPoint: .top, endPoint: .bottom))
+                            .frame(width: max(4, colW - 3), height: max(4, v * (geo.size.height - 8)))
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            }
+            HStack {
+                Text("20Hz").font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.65))
+                Spacer()
+                Text("1kHz").font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.65))
+                Spacer()
+                Text(effectiveMaxFreq >= 48000 ? "48kHz" : "20kHz").font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.65))
+            }
+        }
+        .padding(12)
+    }
+
+    private var spectrogramView: some View {
+        Canvas { ctx, size in
+            let hist = spectrum.spectrogram
+            guard !hist.isEmpty, let bins = hist.first?.count, bins > 0 else { return }
+            let colW = size.width / CGFloat(max(72, hist.count))
+            let rowH = size.height / CGFloat(bins)
+            for (xIdx, col) in hist.enumerated() {
+                let x = CGFloat(xIdx) * colW
+                for (bIdx, val) in col.enumerated() {
+                    let y = size.height - CGFloat(bIdx + 1) * rowH
+                    let v = Double(min(max(val, 0), 1))
+                    if v > 0.02 {
+                        let hue = max(0.0, 0.68 - v * 0.65)
+                        let colColor = Color(hue: hue, saturation: 0.9, brightness: 0.25 + v * 0.75)
+                        ctx.fill(Path(CGRect(x: x, y: y, width: colW + 0.6, height: rowH + 0.6)), with: .color(colColor))
+                    }
+                }
+            }
+        }
+        .padding(10)
+    }
+
+    private var scopeView: some View {
+        Canvas { ctx, size in
+            let samples = spectrum.scope
+            guard samples.count > 1 else { return }
+            let midY = size.height / 2
+            var grid = Path()
+            grid.move(to: CGPoint(x: 0, y: midY))
+            grid.addLine(to: CGPoint(x: size.width, y: midY))
+            ctx.stroke(grid, with: .color(.white.opacity(0.18)), lineWidth: 1)
+
+            var wave = Path()
+            for (i, s) in samples.enumerated() {
+                let x = CGFloat(i) / CGFloat(samples.count - 1) * size.width
+                let y = midY - CGFloat(min(max(s, -1), 1)) * (size.height * 0.42)
+                if i == 0 { wave.move(to: CGPoint(x: x, y: y)) }
+                else { wave.addLine(to: CGPoint(x: x, y: y)) }
+            }
+            ctx.stroke(wave, with: .color(vm.accentColor), lineWidth: 2.2)
+        }
+        .padding(10)
+    }
+}

@@ -409,6 +409,39 @@ Java_com_fmusic_MusicPlayerCore_copySpectrum(JNIEnv* env, jobject, jlong h, jflo
     return bass;
 }
 
+JNIEXPORT void JNICALL
+Java_com_fmusic_MusicPlayerCore_copyFixedBands(JNIEnv* env, jobject, jlong h, jfloatArray out, jfloat maxFreq) {
+    if (!h || !out) return;
+    jsize len = env->GetArrayLength(out);
+    jfloat* p = env->GetFloatArrayElements(out, nullptr);
+    if (p) {
+        reinterpret_cast<Player*>(h)->analyzerFixedBands(p, static_cast<int>(len), maxFreq);
+        env->ReleaseFloatArrayElements(out, p, 0);
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_fmusic_MusicPlayerCore_copySpectrogram(JNIEnv* env, jobject, jlong h, jfloatArray out, jfloat maxFreq) {
+    if (!h || !out) return;
+    jsize len = env->GetArrayLength(out);
+    jfloat* p = env->GetFloatArrayElements(out, nullptr);
+    if (p) {
+        reinterpret_cast<Player*>(h)->spectrogramSlice(p, static_cast<int>(len), maxFreq);
+        env->ReleaseFloatArrayElements(out, p, 0);
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_fmusic_MusicPlayerCore_copyScope(JNIEnv* env, jobject, jlong h, jfloatArray out) {
+    if (!h || !out) return;
+    jsize len = env->GetArrayLength(out);
+    jfloat* p = env->GetFloatArrayElements(out, nullptr);
+    if (p) {
+        reinterpret_cast<Player*>(h)->scopeSamples(p, static_cast<int>(len));
+        env->ReleaseFloatArrayElements(out, p, 0);
+    }
+}
+
 JNIEXPORT jdouble JNICALL
 Java_com_fmusic_MusicPlayerCore_getPosition(JNIEnv*, jobject, jlong h) {
     return h ? reinterpret_cast<Player*>(h)->position() : 0.0;

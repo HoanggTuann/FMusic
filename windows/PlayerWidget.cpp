@@ -764,10 +764,11 @@ void PlayerWidget::prev() {
 
 void PlayerWidget::togglePlay() {
     if (playlist_.isEmpty()) { openDialog(false); return; }
-    if (player_.playing()) { player_.pause(); setPowerKeepAwake(false); return; }
+    if (player_.playing()) { player_.pause(); setPowerKeepAwake(false); updateMedia(); return; }
     if (player_.ended()) player_.seek(0);
     player_.play();
     setPowerKeepAwake(player_.playing());
+    updateMedia();
 }
 
 void PlayerWidget::openDialog(bool append) {
@@ -871,6 +872,14 @@ void PlayerWidget::onTick() {
     if (player_.playing() && player_.ended()) next(true);
     setPowerKeepAwake(player_.playing());
     updateMedia();
+    if (panelAnim_ > 0.005f && shownPanel_ == Panel::Analyzer && player_.playing()) {
+        const float maxF = (analyzerMaxFreq_ > 20000.f && sampleRate_ >= 96000) ? 48000.f : 20000.f;
+        QVector<float> slice(48);
+        player_.spectrogramSlice(slice.data(), slice.size(), maxF);
+        spectroHistory_.append(slice);
+        if (spectroHistory_.size() > 72) spectroHistory_.removeFirst();
+        update();
+    }
 }
 
 void PlayerWidget::updateDrag(double x) {
@@ -1077,6 +1086,15 @@ void PlayerWidget::handlePanelPress(const QPointF& pt, Qt::MouseButton b) {
         }
         break;
     }
+    case Panel::Analyzer: {
+        if (b != Qt::LeftButton) break;
+        for (int m = 0; m < 3; ++m) {
+            if (analyzerTabRects_[m].contains(pt)) { analyzerMode_ = m; update(); return; }
+        }
+        if (analyzerBandRect_.contains(pt)) { analyzerBandCount_ = (analyzerBandCount_ == 20 ? 10 : 20); update(); return; }
+        if (analyzerFreqRect_.contains(pt)) { analyzerMaxFreq_ = (analyzerMaxFreq_ > 20000.f ? 20000.f : 48000.f); update(); return; }
+        break;
+    }
     default: break;
     }
 }
@@ -1084,17 +1102,28 @@ void PlayerWidget::handlePanelPress(const QPointF& pt, Qt::MouseButton b) {
 void PlayerWidget::mousePressEvent(QMouseEvent* e) {
     if (displayOff_) { displayOff_ = false; updateFrameTimer(); }
     const QPointF pt = e->position();
+    if (fmusicBtnRect_.contains(pt) && e->button() == Qt::LeftButton) {
+        dockCollapsed_ = !dockCollapsed_;
+        update();
+        return;
+    }
+    if (analyzerBtnRect_.contains(pt) && e->button() == Qt::LeftButton) {
+        togglePanel(Panel::Analyzer);
+        return;
+    }
     // v1.3: Thứ tự nav: 0=Đang phát, 1=Lời, 2=Danh sách, 3=EQ, 4=Tiện ích, 5=Cài đặt
     static const Panel navPanels[6] = {
         Panel::None, Panel::Lyrics, Panel::Queue, Panel::Eq, Panel::Extensions, Panel::Settings
     };
-    for (int k = 0; k < 6; ++k) {
-        if (navRects_[k].contains(pt)) {
-            if (e->button() == Qt::LeftButton) {
-                if (k == 0) panel_ = Panel::None;
-                else togglePanel(navPanels[k]);
+    if (!dockCollapsed_) {
+        for (int k = 0; k < 6; ++k) {
+            if (navRects_[k].contains(pt)) {
+                if (e->button() == Qt::LeftButton) {
+                    if (k == 0) panel_ = Panel::None;
+                    else togglePanel(navPanels[k]);
+                }
+                return;
             }
-            return;
         }
     }
     if (panelAnim_ > 0.5f && panelRect_.contains(pt)) { handlePanelPress(pt, e->button()); return; }
@@ -1325,9 +1354,12 @@ void PlayerWidget::saveEq() {
 
 void PlayerWidget::computeLayout() {
     const double W = width(), H = height();
+    const double targetDock = dockCollapsed_ ? 1.f : 0.f;
+    dockAnim_ += ((1.f - targetDock) - dockAnim_) * 0.25f;
+    const double activeSidebarW = 14.0 + (kSidebarW - 14.0) * dockAnim_;
     const double panelW = std::clamp(W * 0.46, 360.0, 520.0);
-    mainW_ = W - kSidebarW - panelW * panelAnim_;
-    mainX_ = kSidebarW;
+    mainW_ = W - activeSidebarW - panelW * panelAnim_;
+    mainX_ = activeSidebarW;
 
     const double availH = H - 250.0;
     const double artSide = std::clamp(std::min(mainW_ * 0.50, availH), 160.0, 400.0);
@@ -1347,11 +1379,10 @@ void PlayerWidget::computeLayout() {
     shufRect_ = QRectF(cx - 170, ccy - 18, 36, 36);
     repRect_  = QRectF(cx + 134, ccy - 18, 36, 36);
 
-    // v1.1: Bỏ nút "+" ở trên đầu ứng dụng (đã có nút Thêm trong Queue)
     openRect_ = QRectF();
-
+    fmusicBtnRect_ = QRectF(16, 18, 44, 44);
     panelRect_ = QRectF(W - panelW * panelAnim_ + 4, 18, panelW - 22, H - 36);
-    for (int k = 0; k < 6; ++k) navRects_[k] = QRectF(8, 70 + k * 62, kSidebarW - 16, 56);
+    for (int k = 0; k < 6; ++k) navRects_[k] = QRectF(14, 76 + k * 60, kSidebarW - 28, 54);
 }
 
 void PlayerWidget::ensureShadow() {
@@ -1523,13 +1554,27 @@ void PlayerWidget::drawTexts(QPainter& p) {
     const double tw = std::min(mainW_ - 40, std::max(art * 1.5, 320.0));
     QFont tf = uiFontWeight(int(std::max(18.0, art * 0.055)), QFont::Bold);
     QFont af = uiFontWeight(int(std::max(15.0, art * 0.042)), QFont::Medium);
+    const QColor fg = lightMode_ ? QColor(20, 22, 28, 240) : QColor(255, 255, 255, 242);
+    const QColor fgSub = lightMode_ ? QColor(70, 76, 90, 195) : QColor(255, 255, 255, 165);
 
     p.setFont(tf);
-    p.setPen(QColor(255, 255, 255, 242));
-    p.drawText(QRectF(cx - tw / 2, titleY_, tw, tf.pixelSize() * 1.5), Qt::AlignCenter,
-               QFontMetrics(tf).elidedText(title_, Qt::ElideRight, int(tw)));
+    p.setPen(fg);
+    p.drawText(QRectF(cx - tw / 2, titleY_, tw - 38, tf.pixelSize() * 1.5), Qt::AlignCenter,
+               QFontMetrics(tf).elidedText(title_, Qt::ElideRight, int(tw - 38)));
+
+    // Nút "..." nằm bên phải phần Title, phía trên thanh thời gian
+    analyzerBtnRect_ = QRectF(cx + tw / 2 - 32, titleY_ + 2, 30, 30);
+    QColor btnTint = accentColor();
+    btnTint.setAlpha(panel_ == Panel::Analyzer ? 225 : 64);
+    p.setPen(Qt::NoPen);
+    p.setBrush(btnTint);
+    p.drawEllipse(analyzerBtnRect_);
+    p.setPen(panel_ == Panel::Analyzer ? Qt::white : accentColor());
+    p.setFont(uiFont(12, true));
+    p.drawText(analyzerBtnRect_, Qt::AlignCenter, QStringLiteral("•••"));
+
     p.setFont(af);
-    p.setPen(QColor(255, 255, 255, 165));
+    p.setPen(fgSub);
     p.drawText(QRectF(cx - tw / 2, titleY_ + tf.pixelSize() * 1.45, tw, af.pixelSize() * 1.4), Qt::AlignCenter,
                QFontMetrics(af).elidedText(artist_, Qt::ElideRight, int(tw)));
 
@@ -1636,16 +1681,33 @@ void PlayerWidget::drawControls(QPainter& p) {
 // v1.1: Thứ tự Sidebar chuẩn: [Đang phát] -> [Lời] -> [Danh sách] -> [EQ] -> [Cài đặt]
 void PlayerWidget::drawSidebar(QPainter& p) {
     QColor acc = accentColor();
-    QColor barTint = acc;
-    barTint.setAlpha(24);
-    p.fillRect(QRectF(0, 0, kSidebarW, height()), QColor(0, 0, 0, 95));
-    p.fillRect(QRectF(0, 0, kSidebarW, height()), barTint);
-    p.setPen(QPen(QColor(255, 255, 255, 24), 1));
-    p.drawLine(QPointF(kSidebarW - 0.5, 0), QPointF(kSidebarW - 0.5, height()));
+    if (!dockCollapsed_ && dockAnim_ > 0.1f) {
+        p.save();
+        p.setOpacity(dockAnim_);
+        const QRectF dockRect(8, 12, kSidebarW - 16, height() - 24);
+        QColor dockBase = lightMode_ ? QColor(246, 248, 252, 220) : QColor(18, 18, 24, 195);
+        QColor barTint = acc;
+        barTint.setAlpha(28);
+        p.setPen(QPen(lightMode_ ? QColor(0, 0, 0, 26) : QColor(255, 255, 255, 30), 1));
+        p.setBrush(dockBase);
+        p.drawRoundedRect(dockRect, 22, 22);
+        p.setPen(Qt::NoPen);
+        p.setBrush(barTint);
+        p.drawRoundedRect(dockRect, 22, 22);
+        p.restore();
+    }
 
-    p.setFont(uiFont(13, true));
-    p.setPen(QColor(255, 255, 255, 235));
-    p.drawText(QRectF(0, 20, kSidebarW, 22), Qt::AlignCenter, QStringLiteral("FMusic"));
+    // Nút icon FMusic bo tròn viền vuông (nhấn để thu gọn / mở rộng thanh dock)
+    p.setPen(QPen(acc, 1.5));
+    QColor logoFill = acc;
+    logoFill.setAlpha(dockCollapsed_ ? 210 : 48);
+    p.setBrush(logoFill);
+    p.drawRoundedRect(fmusicBtnRect_, 12, 12);
+    p.setPen(dockCollapsed_ ? Qt::white : acc);
+    p.setFont(uiFont(12, true));
+    p.drawText(fmusicBtnRect_, Qt::AlignCenter, QStringLiteral("FM"));
+
+    if (dockCollapsed_ || dockAnim_ < 0.35f) return;
 
     static const char* const labels[6] = { "Đang phát", "Lời", "Danh sách", "EQ", "Tiện ích", "Cài đặt" };
     static const Panel navPanels[6] = {
@@ -1657,14 +1719,14 @@ void PlayerWidget::drawSidebar(QPainter& p) {
         const bool on = panel_ == navPanels[k];
         if (on) {
             QColor pill = acc;
-            pill.setAlpha(68);
+            pill.setAlpha(78);
             p.setPen(Qt::NoPen);
             p.setBrush(pill);
-            p.drawRoundedRect(r, 14, 14);
+            p.drawRoundedRect(r, 16, 16);
             p.setBrush(Qt::NoBrush);
         }
         QColor col = acc;
-        col.setAlpha(on ? 255 : 155);
+        col.setAlpha(on ? 255 : 198);
         const QPointF c(r.center().x(), r.top() + 20);
         p.setBrush(Qt::NoBrush);
         p.setPen(QPen(col, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
@@ -1743,6 +1805,7 @@ void PlayerWidget::drawPanel(QPainter& p) {
     case Panel::Eq:         drawEq(p);         break;
     case Panel::Extensions: drawExtensions(p); break;
     case Panel::Settings:   drawSettings(p);   break;
+    case Panel::Analyzer:   drawAnalyzer(p);   break;
     default: break;
     }
     p.restore();
@@ -2274,13 +2337,119 @@ void PlayerWidget::drawSettings(QPainter& p) {
     p.setPen(fg);
     p.setFont(uiFont(12, true));
     p.drawText(QRectF(r.left(), r.top() + 2, r.width(), 16), Qt::AlignLeft | Qt::AlignVCenter,
-               QStringLiteral("Phiên bản: 1.4.0  ·  Trình giải mã: ") + QString::fromUtf8(AudioDecoder::backendName()));
+               QStringLiteral("Phiên bản: 1.4.2  ·  Trình giải mã: ") + QString::fromUtf8(AudioDecoder::backendName()));
     p.setPen(fgSub);
     p.setFont(uiFont(11));
     p.drawText(QRectF(r.left(), r.top() + 20, r.width(), 16), Qt::AlignLeft | Qt::AlignVCenter,
                QStringLiteral("GitHub: https://github.com/HoanggTuann/FMusic"));
     p.drawText(QRectF(r.left(), r.top() + 36, r.width(), 16), Qt::AlignLeft | Qt::AlignVCenter,
-               QStringLiteral("v1.4.0: Sáng/Tối, Phối màu, Phát tiếp theo giây, YT Music trực tiếp"));
+               QStringLiteral("v1.4.2: Dock thu gọn bo tròn, Spectrogram 20Hz-48kHz, Scope & Analyzer"));
+}
+
+void PlayerWidget::drawAnalyzer(QPainter& p) {
+    const QRectF in = panelInner();
+    const QColor fg = lightMode_ ? QColor(20, 22, 28, 240) : QColor(255, 255, 255, 240);
+    const QColor acc = accentColor();
+    p.setPen(fg);
+    p.setFont(uiFont(20, true));
+    p.drawText(QRectF(in.left(), in.top(), in.width(), 32), Qt::AlignLeft | Qt::AlignVCenter,
+               QStringLiteral("Phân tích âm thanh"));
+
+    static const char* const tabs[3] = { "Spectrum", "Spectrogram", "Scope" };
+    const double tabW = (in.width() - 12.0) / 3.0;
+    for (int m = 0; m < 3; ++m) {
+        analyzerTabRects_[m] = QRectF(in.left() + m * (tabW + 6.0), in.top() + 42, tabW, 30);
+        p.setPen(Qt::NoPen);
+        p.setBrush(analyzerMode_ == m ? acc : QColor(255, 255, 255, 34));
+        p.drawRoundedRect(analyzerTabRects_[m], 12, 12);
+        p.setPen(Qt::white);
+        p.setFont(uiFont(12, true));
+        p.drawText(analyzerTabRects_[m], Qt::AlignCenter, QString::fromUtf8(tabs[m]));
+    }
+
+    const int effMax = (analyzerMaxFreq_ > 20000.f && sampleRate_ >= 96000) ? 48000 : 20000;
+    p.setPen(fg);
+    p.setFont(uiFont(12, true));
+    p.drawText(QRectF(in.left(), in.top() + 80, 180, 24), Qt::AlignLeft | Qt::AlignVCenter,
+               QString("Dải: 20 Hz - %1").arg(effMax >= 48000 ? "48 kHz" : "20 kHz"));
+
+    analyzerFreqRect_ = QRectF(in.right() - 78, in.top() + 80, 78, 24);
+    p.setPen(Qt::NoPen);
+    p.setBrush(analyzerMaxFreq_ > 20000.f ? acc : QColor(255, 255, 255, 36));
+    p.drawRoundedRect(analyzerFreqRect_, 12, 12);
+    p.setPen(Qt::white);
+    p.drawText(analyzerFreqRect_, Qt::AlignCenter, analyzerMaxFreq_ > 20000.f ? QStringLiteral("48 kHz") : QStringLiteral("20 kHz"));
+
+    if (analyzerMode_ == 0) {
+        analyzerBandRect_ = QRectF(in.right() - 162, in.top() + 80, 76, 24);
+        QColor bt = acc; bt.setAlpha(72);
+        p.setBrush(bt);
+        p.drawRoundedRect(analyzerBandRect_, 12, 12);
+        p.setPen(Qt::white);
+        p.drawText(analyzerBandRect_, Qt::AlignCenter, QString("%1 dải").arg(analyzerBandCount_));
+    } else {
+        analyzerBandRect_ = QRectF();
+    }
+
+    const QRectF canvas(in.left(), in.top() + 114, in.width(), in.height() - 122);
+    p.setPen(QPen(QColor(255, 255, 255, 28), 1));
+    p.setBrush(QColor(8, 10, 14, 235));
+    p.drawRoundedRect(canvas, 18, 18);
+
+    const QRectF inner = canvas.adjusted(12, 12, -12, -26);
+    if (analyzerMode_ == 0) {
+        const int cnt = analyzerBandCount_;
+        QVector<float> bands(cnt, 0.f);
+        player_.analyzerFixedBands(bands.data(), cnt, float(effMax));
+        const double step = inner.width() / cnt;
+        const double bw = std::max(4.0, step - 4.0);
+        p.setPen(Qt::NoPen);
+        p.setBrush(acc);
+        for (int i = 0; i < cnt; ++i) {
+            const double h = std::max(4.0, double(bands[i]) * inner.height());
+            p.drawRoundedRect(QRectF(inner.left() + i * step + 2.0, inner.bottom() - h, bw, h), 4, 4);
+        }
+        p.setPen(QColor(255, 255, 255, 160));
+        p.setFont(uiFont(10));
+        p.drawText(QRectF(inner.left(), canvas.bottom() - 22, 60, 16), Qt::AlignLeft, QStringLiteral("20 Hz"));
+        p.drawText(QRectF(inner.center().x() - 30, canvas.bottom() - 22, 60, 16), Qt::AlignCenter, QStringLiteral("1 kHz"));
+        p.drawText(QRectF(inner.right() - 60, canvas.bottom() - 22, 60, 16), Qt::AlignRight,
+                   effMax >= 48000 ? QStringLiteral("48 kHz") : QStringLiteral("20 kHz"));
+    } else if (analyzerMode_ == 1) {
+        if (!spectroHistory_.isEmpty()) {
+            const int cols = 72;
+            const int bins = spectroHistory_.first().size();
+            const double colW = inner.width() / cols;
+            const double rowH = inner.height() / std::max(1, bins);
+            p.setPen(Qt::NoPen);
+            for (int x = 0; x < spectroHistory_.size(); ++x) {
+                const auto& col = spectroHistory_[x];
+                for (int b = 0; b < col.size(); ++b) {
+                    const float v = std::clamp(col[b], 0.f, 1.f);
+                    if (v > 0.02f) {
+                        const int hue = int(std::max(0.f, (0.68f - v * 0.65f) * 360.f));
+                        p.setBrush(QColor::fromHsv(hue, 230, int(65 + v * 190)));
+                        p.drawRect(QRectF(inner.left() + x * colW, inner.bottom() - (b + 1) * rowH, colW + 0.8, rowH + 0.8));
+                    }
+                }
+            }
+        }
+    } else {
+        p.setPen(QPen(QColor(255, 255, 255, 45), 1));
+        p.drawLine(QPointF(inner.left(), inner.center().y()), QPointF(inner.right(), inner.center().y()));
+        QVector<float> samples(192, 0.f);
+        player_.scopeSamples(samples.data(), samples.size());
+        QPainterPath wave;
+        for (int i = 0; i < samples.size(); ++i) {
+            const double x = inner.left() + double(i) / (samples.size() - 1) * inner.width();
+            const double y = inner.center().y() - std::clamp(double(samples[i]), -1.0, 1.0) * (inner.height() * 0.44);
+            if (i == 0) wave.moveTo(x, y);
+            else wave.lineTo(x, y);
+        }
+        p.setPen(QPen(acc, 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.setBrush(Qt::NoBrush);
+        p.drawPath(wave);
+    }
 }
 
 // ------------------------------- Extensions (.spotiflac-ext & GitHub) -------------------------------

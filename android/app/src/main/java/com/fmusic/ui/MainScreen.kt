@@ -284,12 +284,12 @@ private fun GlassTabBar(
         DOCK_TABS.forEach { tab ->
             val isSelected = tab == selected
             val contentColor by animateColorAsState(
-                targetValue = if (isSelected) theme.accent else theme.accent.copy(alpha = 0.58f),
+                targetValue = if (isSelected) theme.accent else theme.accent.copy(alpha = 0.78f),
                 animationSpec = tween(200),
                 label = "tabTint"
             )
             val pillBg by animateColorAsState(
-                targetValue = if (isSelected) theme.accent.copy(alpha = 0.24f) else Color.Transparent,
+                targetValue = if (isSelected) theme.accent.copy(alpha = 0.28f) else Color.Transparent,
                 animationSpec = tween(220),
                 label = "tabPill"
             )

@@ -1,7 +1,14 @@
 package com.fmusic
 
 import android.app.Application
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -17,6 +24,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -279,6 +287,23 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val _ytMusicDirectEnabled = MutableStateFlow(prefs.getBoolean("ext_yt_direct_enabled", true))
     val ytMusicDirectEnabled: StateFlow<Boolean> = _ytMusicDirectEnabled.asStateFlow()
 
+    private val _analyzerOpen = MutableStateFlow(false)
+    val analyzerOpen: StateFlow<Boolean> = _analyzerOpen.asStateFlow()
+    private val _analyzerMaxFreq = MutableStateFlow(20000f)
+    val analyzerMaxFreq: StateFlow<Float> = _analyzerMaxFreq.asStateFlow()
+    private val _analyzerBandCount = MutableStateFlow(20)
+    val analyzerBandCount: StateFlow<Int> = _analyzerBandCount.asStateFlow()
+    private val _fixedBands = MutableStateFlow(FloatArray(20))
+    val fixedBands: StateFlow<FloatArray> = _fixedBands.asStateFlow()
+    private val _scopeSamples = MutableStateFlow(FloatArray(192))
+    val scopeSamples: StateFlow<FloatArray> = _scopeSamples.asStateFlow()
+    private val _spectrogram = MutableStateFlow<List<FloatArray>>(emptyList())
+    val spectrogram: StateFlow<List<FloatArray>> = _spectrogram.asStateFlow()
+
+    fun setAnalyzerOpen(open: Boolean) { _analyzerOpen.value = open }
+    fun toggleAnalyzerMaxFreq() { _analyzerMaxFreq.value = if (_analyzerMaxFreq.value > 20000f) 20000f else 48000f }
+    fun toggleAnalyzerBandCount() { _analyzerBandCount.value = if (_analyzerBandCount.value == 20) 10 else 20 }
+
     private val _hasYouTubeAuth = MutableStateFlow(MusicPlayerCore.extGetYouTubeCookie().isNotBlank())
     val hasYouTubeAuth: StateFlow<Boolean> = _hasYouTubeAuth.asStateFlow()
 
@@ -334,6 +359,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var tickJob: Job? = null
     private var backdropJob: Job? = null
     private val bandBuf = FloatArray(64)
+    private var fixedBuf = FloatArray(20)
+    private val scopeBuf = FloatArray(192)
+    private val spectroBuf = FloatArray(48)
+    private val spectroHistory = ArrayDeque<FloatArray>(72)
+    private var lastMediaSyncSec = -10.0
+    private var mediaReceiver: BroadcastReceiver? = null
     private var hasHandledEnd = false
 
     private val lrcByName = mutableMapOf<String, String>()
@@ -444,7 +475,36 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun initMediaSession() {
-        mediaSession = MediaSession(getApplication(), "FMusicSession").apply {
+        val ctx = getApplication<Application>()
+        if (Build.VERSION.SDK_INT >= 26) {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val ch = NotificationChannel("fmusic_playback", "Phát nhạc", NotificationManager.IMPORTANCE_LOW).apply {
+                setShowBadge(false)
+            }
+            nm.createNotificationChannel(ch)
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    "com.fmusic.ACTION_PLAY_PAUSE" -> togglePlay()
+                    "com.fmusic.ACTION_NEXT" -> next(automatic = false)
+                    "com.fmusic.ACTION_PREV" -> previous()
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction("com.fmusic.ACTION_PLAY_PAUSE")
+            addAction("com.fmusic.ACTION_NEXT")
+            addAction("com.fmusic.ACTION_PREV")
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            ctx.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            ctx.registerReceiver(receiver, filter)
+        }
+        mediaReceiver = receiver
+
+        mediaSession = MediaSession(ctx, "FMusicSession").apply {
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() { if (!_isPlaying.value) togglePlay() }
                 override fun onPause() { if (_isPlaying.value) togglePlay() }
@@ -475,6 +535,45 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             .putLong(MediaMetadata.METADATA_KEY_DURATION, (_duration.value * 1000).toLong())
         _coverBitmap.value?.let { meta.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, it) }
         session.setMetadata(meta.build())
+
+        if (_tracks.value.isNotEmpty()) {
+            val ctx = getApplication<Application>()
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val prevPi = PendingIntent.getBroadcast(ctx, 1, Intent("com.fmusic.ACTION_PREV").setPackage(ctx.packageName), flags)
+            val togglePi = PendingIntent.getBroadcast(ctx, 2, Intent("com.fmusic.ACTION_PLAY_PAUSE").setPackage(ctx.packageName), flags)
+            val nextPi = PendingIntent.getBroadcast(ctx, 3, Intent("com.fmusic.ACTION_NEXT").setPackage(ctx.packageName), flags)
+            val launchIntent = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)
+            val contentPi = if (launchIntent != null) PendingIntent.getActivity(ctx, 0, launchIntent, flags) else null
+
+            val nb = if (Build.VERSION.SDK_INT >= 26) {
+                Notification.Builder(ctx, "fmusic_playback")
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(ctx)
+            }
+            nb.setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentTitle(_title.value)
+                .setContentText(_artist.value)
+                .setOnlyAlertOnce(true)
+                .setOngoing(_isPlaying.value)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .addAction(Notification.Action.Builder(android.R.drawable.ic_media_previous, "Trước", prevPi).build())
+                .addAction(
+                    Notification.Action.Builder(
+                        if (_isPlaying.value) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+                        if (_isPlaying.value) "Tạm dừng" else "Phát",
+                        togglePi
+                    ).build()
+                )
+                .addAction(Notification.Action.Builder(android.R.drawable.ic_media_next, "Tiếp", nextPi).build())
+                .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0, 1, 2))
+            if (contentPi != null) nb.setContentIntent(contentPi)
+            _coverBitmap.value?.let { nb.setLargeIcon(it) }
+            runCatching {
+                val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.notify(1001, nb.build())
+            }
+        }
     }
 
     private fun requestAudioFocus() {
@@ -549,9 +648,29 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 _bands.value = bandBuf.copyOf()
                 _bass.value = bassVal
 
+                if (_analyzerOpen.value) {
+                    val maxF = if (_analyzerMaxFreq.value > 20000f && _sampleRate.value >= 96000) 48000f else 20000f
+                    val cnt = if (_analyzerBandCount.value == 10) 10 else 20
+                    if (fixedBuf.size != cnt) fixedBuf = FloatArray(cnt)
+                    core.copyFixedBands(coreHandle, fixedBuf, maxF)
+                    core.copyScope(coreHandle, scopeBuf)
+                    core.copySpectrogram(coreHandle, spectroBuf, maxF)
+                    _fixedBands.value = fixedBuf.copyOf()
+                    _scopeSamples.value = scopeBuf.copyOf()
+                    if (_isPlaying.value) {
+                        if (spectroHistory.size >= 72) spectroHistory.removeFirst()
+                        spectroHistory.addLast(spectroBuf.copyOf())
+                        _spectrogram.value = spectroHistory.toList()
+                    }
+                }
+
                 val pos = core.getPosition(coreHandle)
                 if (abs(pos - _position.value) > 0.03) {
                     _position.value = pos
+                }
+                if (abs(pos - lastMediaSyncSec) >= 2.0) {
+                    lastMediaSyncSec = pos
+                    updateMediaSessionState()
                 }
 
                 if (_isPlaying.value && core.isEnded(coreHandle) && !hasHandledEnd) {
@@ -1355,6 +1474,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         audioJob?.cancel()
         tickJob?.cancel()
         focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+        mediaReceiver?.let { runCatching { getApplication<Application>().unregisterReceiver(it) } }
         runCatching { mediaSession?.release() }
         runCatching { audioTrack?.stop() }
         runCatching { audioTrack?.release() }

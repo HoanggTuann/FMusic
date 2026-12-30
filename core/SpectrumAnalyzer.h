@@ -12,7 +12,11 @@ public:
     void  push(const float* stereo, size_t frames);   // gọi từ audio thread
     void  reset();                                    // xoá cửa sổ mẫu (không xoá smoothing)
     float compute(float* out);                        // gọi từ UI thread, ~60 Hz. Trả về mức bass 0..1
+    void  computeFixedBands(float* out, int count, float maxFreqHz = 20000.f);
+    void  computeSpectrogram(float* out, int bins, float minFreqHz = 20.f, float maxFreqHz = 20000.f);
+    void  copyScope(float* out, int count);
     int   bands() const { return bands_; }
+    int   sampleRate() const { return sr_; }
     void  setSampleRate(int sr);
 
 private:

@@ -46,6 +46,9 @@ public:
     void   pull(float* dst, size_t frames);
     // UI thread: ghi kBands giá trị 0..1 vào `bands`, trả về mức bass 0..1.
     float  spectrum(float* bands);
+    void   analyzerFixedBands(float* out, int count, float maxFreqHz = 20000.f);
+    void   spectrogramSlice(float* out, int bins, float maxFreqHz = 20000.f);
+    void   scopeSamples(float* out, int count);
 
 private:
     void decodeLoop();

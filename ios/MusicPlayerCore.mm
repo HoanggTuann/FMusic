@@ -197,6 +197,18 @@ static ExtensionHost &SharedExtHost() {
     return bass;
 }
 
+- (void)copyFixedBands:(float *)out count:(NSInteger)count maxFreq:(float)maxFreq {
+    _player->analyzerFixedBands(out, (int)count, maxFreq);
+}
+
+- (void)copySpectrogram:(float *)out bins:(NSInteger)bins maxFreq:(float)maxFreq {
+    _player->spectrogramSlice(out, (int)bins, maxFreq);
+}
+
+- (void)copyScope:(float *)out count:(NSInteger)count {
+    _player->scopeSamples(out, (int)count);
+}
+
 // ----- Equalizer -----
 - (BOOL)eqEnabled { return _player->eq().enabled(); }
 - (void)setEqEnabled:(BOOL)on { _player->eq().setEnabled(on); }

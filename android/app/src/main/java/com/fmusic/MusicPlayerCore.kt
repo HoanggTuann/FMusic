@@ -123,6 +123,9 @@ class MusicPlayerCore {
     external fun setSampleRate(handle: Long, rate: Int)
     external fun pullInterleaved(handle: Long, buf: FloatArray, frames: Int)
     external fun copySpectrum(handle: Long, bands: FloatArray): Float
+    external fun copyFixedBands(handle: Long, out: FloatArray, maxFreq: Float)
+    external fun copySpectrogram(handle: Long, out: FloatArray, maxFreq: Float)
+    external fun copyScope(handle: Long, out: FloatArray)
     external fun getPosition(handle: Long): Double
     external fun getDuration(handle: Long): Double
     external fun isPlaying(handle: Long): Boolean

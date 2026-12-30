@@ -8,6 +8,9 @@ import CoreImage.CIFilterBuiltins
 final class SpectrumModel: ObservableObject {
     @Published var bands = [Float](repeating: 0, count: 64)
     @Published var bass: Float = 0
+    @Published var fixedBands = [Float](repeating: 0, count: 20)
+    @Published var scope = [Float](repeating: 0, count: 192)
+    @Published var spectrogram: [[Float]] = []
 }
 
 /// Nền ambient: thu nhỏ ảnh bìa, Gaussian blur bằng Core Image (chạy trên GPU/Metal), tăng bão hoà, hạ sáng.
@@ -98,6 +101,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
     // TASK 2: Dynamic sample rate
     @Published var sampleRate: Int = 44100
+    @Published var analyzerOpen: Bool = false
+    @Published var analyzerMaxFreq: Float = 20000
+    @Published var analyzerBandCount: Int = 20
 
     // Giao diện Sáng/Tối, Phối màu, Phát tiếp khi mở lại & Tìm kiếm trực tuyến
     @Published var lightMode: Bool = false
@@ -133,8 +139,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
     private var link: CADisplayLink?
     private var backgroundTimer: DispatchSourceTimer?
     private var bandBuffer = [Float](repeating: 0, count: 64)
+    private var fixedBuffer = [Float](repeating: 0, count: 20)
+    private var scopeBuffer = [Float](repeating: 0, count: 192)
+    private var spectroBuffer = [Float](repeating: 0, count: 48)
     private var hasHandledEnd = false
     private var lastSavedTickSec: Double = -10
+    private var lastNowPlayingSyncSec: Double = -10
     private var didAttemptResume = false
     private var shuffleOrder: [Int] = []
     private var shuffleCursor: Int = 0
@@ -940,11 +950,30 @@ final class PlayerViewModel: NSObject, ObservableObject {
         spectrum.bands = Array(bandBuffer)
         spectrum.bass = bass
 
+        if analyzerOpen {
+            let maxF: Float = (analyzerMaxFreq > 20000 && sampleRate >= 96000) ? 48000 : 20000
+            let cnt = analyzerBandCount == 10 ? 10 : 20
+            if fixedBuffer.count != cnt { fixedBuffer = [Float](repeating: 0, count: cnt) }
+            core.copyFixedBands(&fixedBuffer, count: cnt, maxFreq: maxF)
+            core.copyScope(&scopeBuffer, count: scopeBuffer.count)
+            core.copySpectrogram(&spectroBuffer, bins: spectroBuffer.count, maxFreq: maxF)
+            spectrum.fixedBands = fixedBuffer
+            spectrum.scope = scopeBuffer
+            if isPlaying {
+                spectrum.spectrogram.append(spectroBuffer)
+                if spectrum.spectrogram.count > 72 { spectrum.spectrogram.removeFirst() }
+            }
+        }
+
         let p = core.position
         if abs(p - position) > 0.03 { position = p }
         if isPlaying && abs(p - lastSavedTickSec) >= 3.0 {
             lastSavedTickSec = p
             savePlaybackState()
+        }
+        if abs(p - lastNowPlayingSyncSec) >= 2.0 {
+            lastNowPlayingSyncSec = p
+            updateNowPlaying()
         }
         if lyricsSynced && !lyrics.isEmpty {
             let offset = UserDefaults.standard.double(forKey: "lyricOffsetMs") / 1000     // chỉnh trong Cài đặt
