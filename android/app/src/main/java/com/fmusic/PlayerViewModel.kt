@@ -278,6 +278,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val _accentPalette = MutableStateFlow(prefs.getInt("ui_accent_palette", 0))
     val accentPalette: StateFlow<Int> = _accentPalette.asStateFlow()
 
+    private val _autoCoverColor = MutableStateFlow(prefs.getBoolean("ui_auto_cover_color", true))
+    val autoCoverColor: StateFlow<Boolean> = _autoCoverColor.asStateFlow()
+
+    private val _coverAccentColor = MutableStateFlow<Int?>(null)
+    val coverAccentColor: StateFlow<Int?> = _coverAccentColor.asStateFlow()
+
+    fun setAutoCoverColor(enabled: Boolean) {
+        _autoCoverColor.value = enabled
+        prefs.edit().putBoolean("ui_auto_cover_color", enabled).apply()
+    }
+
     private val _resumeOnLaunch = MutableStateFlow(prefs.getBoolean("playback_resume_on_launch", true))
     val resumeOnLaunch: StateFlow<Boolean> = _resumeOnLaunch.asStateFlow()
 
@@ -866,6 +877,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         _position.value = 0.0
         _coverBitmap.value = null
         _backdropBitmap.value = null
+        _coverAccentColor.value = null
         _coverToken.value += 1
         savePlaylist()
         updateMediaSessionState()
@@ -926,16 +938,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             if (bmp != null) {
                 backdropJob = viewModelScope.launch {
                     val bd = withContext(Dispatchers.Default) { BackdropHelper.makeBackdrop(bmp) }
+                    val accent = withContext(Dispatchers.Default) { extractVibrantColor(bmp) }
                     _backdropBitmap.value = bd
+                    _coverAccentColor.value = accent
                     _coverToken.value += 1
                 }
             } else {
                 _backdropBitmap.value = null
+                _coverAccentColor.value = null
                 _coverToken.value += 1
             }
         } else {
             _coverBitmap.value = null
             _backdropBitmap.value = null
+            _coverAccentColor.value = null
             _coverToken.value += 1
         }
 
@@ -1482,5 +1498,30 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             core.destroy(coreHandle)
             coreHandle = 0L
         }
+    }
+
+    private fun extractVibrantColor(bmp: Bitmap): Int? {
+        val scaled = Bitmap.createScaledBitmap(bmp, 24, 24, true)
+        var bestScore = -1.0
+        var bestColor: Int? = null
+        for (y in 0 until 24) {
+            for (x in 0 until 24) {
+                val px = scaled.getPixel(x, y)
+                val r = ((px shr 16) and 0xFF) / 255.0
+                val g = ((px shr 8) and 0xFF) / 255.0
+                val b = (px and 0xFF) / 255.0
+                val mx = maxOf(r, g, b)
+                val mn = minOf(r, g, b)
+                val sat = if (mx > 0) (mx - mn) / mx else 0.0
+                val lum = 0.299 * r + 0.587 * g + 0.114 * b
+                if (lum < 0.15 || lum > 0.88) continue
+                val score = sat * 2.2 + (1.0 - abs(lum - 0.52))
+                if (score > bestScore) {
+                    bestScore = score
+                    bestColor = px or (0xFF shl 24)
+                }
+            }
+        }
+        return bestColor
     }
 }

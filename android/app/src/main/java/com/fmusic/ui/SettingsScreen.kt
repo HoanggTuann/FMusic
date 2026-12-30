@@ -67,6 +67,7 @@ fun SettingsScreen(vm: PlayerViewModel) {
     val extStatus by vm.extStatus.collectAsState()
     val lightMode by vm.lightMode.collectAsState()
     val accentPalette by vm.accentPalette.collectAsState()
+    val autoCoverColor by vm.autoCoverColor.collectAsState()
     val resumeOnLaunch by vm.resumeOnLaunch.collectAsState()
     val extSearchEnabled by vm.extSearchEnabled.collectAsState()
     val ytDirectEnabled by vm.ytMusicDirectEnabled.collectAsState()
@@ -109,6 +110,17 @@ fun SettingsScreen(vm: PlayerViewModel) {
             ) {
                 Text("Giao diện sáng", color = theme.textPrimary, fontSize = 15.sp)
                 IosSwitch(checked = lightMode, onCheckedChange = { vm.setLightMode(it) })
+            }
+
+            HorizontalDivider(color = theme.border.copy(alpha = 0.14f), thickness = 0.5.dp)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Màu tự động theo ảnh bìa", color = theme.textPrimary, fontSize = 15.sp)
+                IosSwitch(checked = autoCoverColor, onCheckedChange = { vm.setAutoCoverColor(it) })
             }
 
             HorizontalDivider(color = theme.border.copy(alpha = 0.14f), thickness = 0.5.dp)
@@ -431,7 +443,7 @@ fun SettingsScreen(vm: PlayerViewModel) {
         // Card 5: Thong tin ung dung theo mau chuan
         GlassCard {
             Text(
-                text = "Phiên bản: 1.4.2",
+                text = "Phiên bản: 1.5.0",
                 color = theme.textPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold
@@ -449,7 +461,7 @@ fun SettingsScreen(vm: PlayerViewModel) {
                 lineHeight = 18.sp
             )
             Text(
-                text = "Cập nhật v1.4.2: Đồng bộ thông báo hệ thống, đậm icon dock, thêm nút \"...\" với Spectrum Analyzer, Spectrogram (20Hz-20kHz/48kHz) và Scope.",
+                text = "Cập nhật v1.5.0: Giao diện Mornye tự động trích xuất màu theo ảnh bìa, đồ thị đường cong EQ, và sửa xác thực YouTube Music (SAPISIDHASH).",
                 color = theme.textSecondary,
                 fontSize = 12.5.sp,
                 lineHeight = 18.sp
@@ -522,6 +534,7 @@ fun SettingsScreen(vm: PlayerViewModel) {
                         WebView(ctx).apply {
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
+                            settings.userAgentString = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36"
                             CookieManager.getInstance().setAcceptCookie(true)
                             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                             webViewClient = WebViewClient()

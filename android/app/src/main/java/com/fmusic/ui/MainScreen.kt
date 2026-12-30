@@ -73,9 +73,16 @@ fun MainScreen(vm: PlayerViewModel) {
     val isPlaying by vm.isPlaying.collectAsState()
     val lightMode by vm.lightMode.collectAsState()
     val accentPalette by vm.accentPalette.collectAsState()
+    val autoCoverColor by vm.autoCoverColor.collectAsState()
+    val coverAccent by vm.coverAccentColor.collectAsState()
+    val resolvedAccent = if (autoCoverColor && coverAccent != null) {
+        Color(coverAccent!!)
+    } else {
+        FMusicPalettes.getOrElse(accentPalette) { IosGreen }
+    }
     val themeData = FMusicThemeData(
         isDark = !lightMode,
-        accent = FMusicPalettes.getOrElse(accentPalette) { IosGreen }
+        accent = resolvedAccent
     )
 
     CompositionLocalProvider(LocalFMusicTheme provides themeData) {

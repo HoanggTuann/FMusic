@@ -324,6 +324,8 @@ struct SettingsView: View {
                 card {
                     Toggle("Giao diện sáng", isOn: Binding(get: { vm.lightMode }, set: { vm.setLightMode($0) }))
                     Divider().opacity(0.3)
+                    Toggle("Màu tự động theo ảnh bìa", isOn: Binding(get: { vm.autoCoverColor }, set: { vm.setAutoCoverColor($0) }))
+                    Divider().opacity(0.3)
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Phối màu giao diện").font(.system(size: 14, weight: .semibold))
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5), spacing: 10) {
@@ -452,11 +454,11 @@ struct SettingsView: View {
                 }
 
                 card {
-                    Text("Phiên bản: 1.4.2").font(.system(size: 16, weight: .bold))
+                    Text("Phiên bản: 1.5.0").font(.system(size: 16, weight: .bold))
                     Text("Trình giải mã: \(vm.backendName)").font(.system(size: 14, weight: .semibold)).opacity(0.88)
                     Text("GitHub: https://github.com/HoanggTuann/FMusic\nMã nguồn mở đa nền tảng (Windows · Android · iOS)")
                         .font(.footnote).opacity(0.65)
-                    Text("Cập nhật v1.4.2: Đồng bộ thông báo, đậm icon dock, thêm nút \"...\" với Spectrum Analyzer, Spectrogram (20Hz-20kHz/48kHz) và Scope.")
+                    Text("Cập nhật v1.5.0: Giao diện Mornye tự động trích xuất màu theo ảnh bìa, đồ thị đường cong EQ, và sửa xác thực YouTube Music (SAPISIDHASH).")
                         .font(.footnote).opacity(0.72)
                 }
             }
@@ -500,6 +502,7 @@ private struct YouTubeAuthWebView: UIViewRepresentable {
     let url: URL
     func makeUIView(context: Context) -> WKWebView {
         let wv = WKWebView(frame: .zero)
+        wv.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1"
         wv.load(URLRequest(url: url))
         return wv
     }

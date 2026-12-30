@@ -108,6 +108,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
     // Giao diện Sáng/Tối, Phối màu, Phát tiếp khi mở lại & Tìm kiếm trực tuyến
     @Published var lightMode: Bool = false
     @Published var accentPalette: Int = 0
+    @Published var autoCoverColor: Bool = true
+    @Published var coverAccent: Color? = nil
     @Published var resumeOnLaunch: Bool = true
     @Published var extSearchEnabled: Bool = true
     @Published var ytMusicDirectEnabled: Bool = true
@@ -127,6 +129,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     ]
     static let paletteNames: [String] = ["Ngọc", "Dương", "Lam", "Chàm", "Tím", "Hồng", "Đỏ", "San hô", "Cam", "Bạc hà"]
     var accentColor: Color {
+        if autoCoverColor, let c = coverAccent { return c }
         let idx = (accentPalette >= 0 && accentPalette < Self.paletteColors.count) ? accentPalette : 0
         return Self.paletteColors[idx]
     }
@@ -164,6 +167,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         repeatMode = RepeatMode(rawValue: repVal) ?? .off
         lightMode = d.bool(forKey: "ui.lightMode")
         accentPalette = d.integer(forKey: "ui.accentPalette")
+        autoCoverColor = d.object(forKey: "ui.autoCoverColor") as? Bool ?? true
         resumeOnLaunch = d.object(forKey: "playback.resumeOnLaunch") as? Bool ?? true
         extSearchEnabled = d.object(forKey: "ext.searchEnabled") as? Bool ?? true
         ytMusicDirectEnabled = d.object(forKey: "ext.ytDirectEnabled") as? Bool ?? true
@@ -380,6 +384,39 @@ final class PlayerViewModel: NSObject, ObservableObject {
         UserDefaults.standard.set(v, forKey: "ui.accentPalette")
     }
 
+    func setAutoCoverColor(_ v: Bool) {
+        autoCoverColor = v
+        UserDefaults.standard.set(v, forKey: "ui.autoCoverColor")
+    }
+
+    static func extractVibrantColor(from image: UIImage) -> Color? {
+        guard let cg = image.cgImage else { return nil }
+        let w = 24, h = 24
+        var buf = [UInt8](repeating: 0, count: w * h * 4)
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(data: &buf, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var bestScore: Double = -1
+        var bestR = 0.20, bestG = 0.78, bestB = 0.35
+        for i in stride(from: 0, to: buf.count, by: 4) {
+            let r = Double(buf[i]) / 255.0
+            let g = Double(buf[i + 1]) / 255.0
+            let b = Double(buf[i + 2]) / 255.0
+            let mx = max(r, g, b), mn = min(r, g, b)
+            let d = mx - mn
+            let sat = mx > 0 ? d / mx : 0
+            let lum = 0.299 * r + 0.587 * g + 0.114 * b
+            if lum < 0.15 || lum > 0.88 { continue }
+            let score = sat * 2.2 + (1.0 - abs(lum - 0.52))
+            if score > bestScore {
+                bestScore = score
+                bestR = r; bestG = g; bestB = b
+            }
+        }
+        return bestScore > 0 ? Color(red: bestR, green: bestG, blue: bestB) : nil
+    }
+
     func setResumeOnLaunch(_ v: Bool) {
         resumeOnLaunch = v
         UserDefaults.standard.set(v, forKey: "playback.resumeOnLaunch")
@@ -491,7 +528,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // TASK 1 & 5: Updated placeholder text
         title = "Chưa có bài hát"; artist = "Mở Danh sách phát để thêm nhạc"
         duration = 0; position = 0
-        cover = nil; backdrop = nil; coverToken += 1
+        cover = nil; backdrop = nil; coverAccent = nil; coverToken += 1
     }
 
     private func loadTrack(_ index: Int, autoplay: Bool) {
@@ -530,6 +567,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
         let img = info.coverArt.flatMap { UIImage(data: $0) }
         cover = img
+        coverAccent = img.flatMap { Self.extractVibrantColor(from: $0) }
         backdrop = img.flatMap { Backdrop.make(from: $0) }
         coverToken += 1
 

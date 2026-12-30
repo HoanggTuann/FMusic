@@ -1,10 +1,15 @@
-# FMusic — Apple Music-Style Audio Player (v1.4.2)
+# FMusic — Apple Music-Style Audio Player (v1.5.0)
 
 A high-performance, cross-platform audio player leveraging a shared C++17 core for decoding (**FFmpeg** & **BASS Audio Library** editions) and real-time DSP, coupled with native GUI frontends for **Windows (Qt6)**, **iOS (SwiftUI)**, and **Android (Jetpack Compose + JNI)**.
 
 ---
 
 ## 🌟 Changelog by Version
+
+### v1.5.0
+- **Mornye-Inspired Cover Palette**: Automatically extracts the dominant vibrant color from the current track's cover art across Windows, Android, and iOS to tint the dock, buttons, progress bar, and cards (toggleable in Settings).
+- **Mornye-Style EQ Curve**: Added a real-time smooth Bezier frequency response curve above the 10-band / 20-band EQ sliders on all 3 platforms.
+- **YouTube Music Auth Fix**: Added `SAPISIDHASH` authorization header generation, `Origin`/`Referer` headers, and mobile Safari/Chrome WebView User-Agents so in-app YouTube Music verification works reliably.
 
 ### v1.4.2
 - **System Notification Sync**: Full playback state & metadata synchronization with iOS Control Center / Lock Screen (`MPNowPlayingInfoCenter`), Android `Notification.MediaStyle` + `MediaSession`, and Windows SMTC.

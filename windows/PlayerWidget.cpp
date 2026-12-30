@@ -697,6 +697,31 @@ void PlayerWidget::setCover(const QImage& src) {
     bgPrev_ = bg_;
     bg_ = QPixmap::fromImage(makeBackdrop(img));
     bgFade_ = bgPrev_.isNull() ? 1.f : 0.f;
+
+    if (src.isNull()) {
+        coverAccent_ = QColor();
+    } else {
+        const QImage small = img.scaled(24, 24, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                                .convertToFormat(QImage::Format_ARGB32);
+        double bestScore = -1.0;
+        QColor best;
+        for (int y = 0; y < 24; ++y) {
+            for (int x = 0; x < 24; ++x) {
+                const QColor c = small.pixelColor(x, y);
+                const double r = c.redF(), g = c.greenF(), b = c.blueF();
+                const double mx = std::max({r, g, b}), mn = std::min({r, g, b});
+                const double sat = mx > 0 ? (mx - mn) / mx : 0.0;
+                const double lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                if (lum < 0.15 || lum > 0.88) continue;
+                const double score = sat * 2.2 + (1.0 - std::abs(lum - 0.52));
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = QColor(c.red(), c.green(), c.blue());
+                }
+            }
+        }
+        coverAccent_ = best;
+    }
 }
 
 void PlayerWidget::rebuildShuffleOrder(int anchor) {
@@ -1314,8 +1339,8 @@ QRectF PlayerWidget::eqToggleRect() const {
 
 PlayerWidget::EqGeom PlayerWidget::eqGeom() const {
     const QRectF in = panelInner();
-    const double top = in.top() + 148.0;
-    const double h = std::max(120.0, in.bottom() - top - 70.0);
+    const double top = in.top() + 216.0;
+    const double h = std::max(105.0, in.bottom() - top - 70.0);
     const double colW = in.width() / std::max(1, eqBandCount_);
     return EqGeom{ in.left(), top, h, colW };
 }
@@ -2046,6 +2071,49 @@ void PlayerWidget::drawEq(QPainter& p) {
         p.drawText(r, Qt::AlignCenter, QString::fromUtf8(Equalizer::presetName(i)));
     }
 
+    // Đồ thị đường cong EQ (Mornye-style EQ Curve)
+    {
+        const QRectF curveBox(in.left(), in.top() + 116.0, in.width(), 64.0);
+        QColor cBg = lightMode_ ? QColor(0, 0, 0, 14) : QColor(255, 255, 255, 16);
+        p.setPen(QPen(lightMode_ ? QColor(0, 0, 0, 24) : QColor(255, 255, 255, 26), 1));
+        p.setBrush(cBg);
+        p.drawRoundedRect(curveBox, 12, 12);
+        const QRectF cr = curveBox.adjusted(10, 8, -10, -8);
+        p.setPen(QPen(lightMode_ ? QColor(0, 0, 0, 35) : QColor(255, 255, 255, 45), 1, Qt::DashLine));
+        p.drawLine(QPointF(cr.left(), cr.center().y()), QPointF(cr.right(), cr.center().y()));
+
+        const int nb = std::max(2, eqBandCount_);
+        QPainterPath linePath;
+        QVector<QPointF> pts;
+        pts.reserve(nb);
+        for (int k = 0; k < nb; ++k) {
+            const double x = cr.left() + (double(k) / (nb - 1)) * cr.width();
+            const double y = cr.top() + cr.height() * (1.0 - (eq.gain(k) + 12.0) / 24.0);
+            pts.append(QPointF(x, y));
+            if (k == 0) linePath.moveTo(x, y);
+            else {
+                const QPointF prev = pts[k - 1];
+                const double mx = (prev.x() + x) * 0.5;
+                linePath.cubicTo(mx, prev.y(), mx, y, x, y);
+            }
+        }
+        QPainterPath fillPath = linePath;
+        fillPath.lineTo(cr.right(), cr.center().y());
+        fillPath.lineTo(cr.left(), cr.center().y());
+        fillPath.closeSubpath();
+        QColor fillCol = acc;
+        fillCol.setAlpha(on ? 58 : 22);
+        p.setPen(Qt::NoPen);
+        p.setBrush(fillCol);
+        p.drawPath(fillPath);
+
+        QColor strokeCol = acc;
+        strokeCol.setAlpha(on ? 240 : 110);
+        p.setPen(QPen(strokeCol, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.setBrush(Qt::NoBrush);
+        p.drawPath(linePath);
+    }
+
     // 10 hoặc 20 thanh trượt dọc
     const EqGeom g = eqGeom();
     const int nBands = eqBandCount_;
@@ -2123,6 +2191,7 @@ void PlayerWidget::loadSettings(bool restoreQueue) {
     QSettings s("FMusic", "Player");
     if (!restoreQueue) {
         lightMode_ = s.value("ui/lightMode", false).toBool();
+        autoCoverColor_ = s.value("ui/autoCoverColor", true).toBool();
         accentPalette_ = std::clamp(s.value("ui/accentPalette", 0).toInt(), 0, 9);
         resumeOnLaunch_ = s.value("playback/resumeOnLaunch", true).toBool();
         ytDirectEnabled_ = s.value("ext/ytDirectEnabled", true).toBool();
@@ -2170,6 +2239,7 @@ void PlayerWidget::loadSettings(bool restoreQueue) {
 void PlayerWidget::saveSettings() {
     QSettings s("FMusic", "Player");
     s.setValue("ui/lightMode", lightMode_);
+    s.setValue("ui/autoCoverColor", autoCoverColor_);
     s.setValue("ui/accentPalette", accentPalette_);
     s.setValue("playback/resumeOnLaunch", resumeOnLaunch_);
     s.setValue("ext/ytDirectEnabled", ytDirectEnabled_);
@@ -2197,6 +2267,7 @@ void PlayerWidget::saveSettings() {
 }
 
 QColor PlayerWidget::accentColor() const {
+    if (autoCoverColor_ && coverAccent_.isValid()) return coverAccent_;
     static const QColor kPalettes[10] = {
         QColor(52, 199, 89),   // Emerald
         QColor(10, 132, 255),  // Ocean
@@ -2345,13 +2416,13 @@ void PlayerWidget::drawSettings(QPainter& p) {
     p.setPen(fg);
     p.setFont(uiFont(12, true));
     p.drawText(QRectF(r.left(), r.top() + 2, r.width(), 16), Qt::AlignLeft | Qt::AlignVCenter,
-               QStringLiteral("Phiên bản: 1.4.2  ·  Trình giải mã: ") + QString::fromUtf8(AudioDecoder::backendName()));
+               QStringLiteral("Phiên bản: 1.5.0  ·  Trình giải mã: ") + QString::fromUtf8(AudioDecoder::backendName()));
     p.setPen(fgSub);
     p.setFont(uiFont(11));
     p.drawText(QRectF(r.left(), r.top() + 20, r.width(), 16), Qt::AlignLeft | Qt::AlignVCenter,
                QStringLiteral("GitHub: https://github.com/HoanggTuann/FMusic"));
     p.drawText(QRectF(r.left(), r.top() + 36, r.width(), 16), Qt::AlignLeft | Qt::AlignVCenter,
-               QStringLiteral("v1.4.2: Dock thu gọn bo tròn, Spectrogram 20Hz-48kHz, Scope & Analyzer"));
+               QStringLiteral("v1.5.0: Màu tự động theo ảnh bìa, EQ Curve, YouTube SAPISIDHASH"));
 }
 
 void PlayerWidget::drawAnalyzer(QPainter& p) {

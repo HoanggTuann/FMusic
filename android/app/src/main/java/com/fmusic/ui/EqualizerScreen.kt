@@ -197,6 +197,13 @@ fun EqualizerScreen(vm: PlayerViewModel) {
             }
         }
 
+        // Đồ thị đường cong EQ (Mornye-style EQ Curve)
+        EQCurveCanvas(
+            gains = eqGains,
+            accent = LocalFMusicTheme.current.accent,
+            enabled = eqEnabled
+        )
+
         // Thanh trượt dọc EQ (10 hoặc 20 dải)
         if (eqBandCount <= 10) {
             Row(
@@ -379,6 +386,58 @@ fun EqualizerScreen(vm: PlayerViewModel) {
                     Text("Huỷ", color = Color.White.copy(alpha = 0.7f))
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun EQCurveCanvas(
+    gains: FloatArray,
+    accent: Color,
+    enabled: Boolean
+) {
+    androidx.compose.foundation.Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(68.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.08f))
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        val midY = size.height / 2f
+        drawLine(
+            color = Color.White.copy(alpha = 0.22f),
+            start = androidx.compose.ui.geometry.Offset(0f, midY),
+            end = androidx.compose.ui.geometry.Offset(size.width, midY),
+            strokeWidth = 1.5f
+        )
+        if (gains.size < 2) return@Canvas
+        val pts = gains.indices.map { i ->
+            val x = i.toFloat() / (gains.size - 1) * size.width
+            val db = gains[i].coerceIn(-12f, 12f)
+            val y = size.height * (1f - (db + 12f) / 24f)
+            androidx.compose.ui.geometry.Offset(x, y)
+        }
+        val linePath = androidx.compose.ui.graphics.Path().apply {
+            moveTo(pts[0].x, pts[0].y)
+            for (i in 1 until pts.size) {
+                val p = pts[i - 1]
+                val c = pts[i]
+                val mx = (p.x + c.x) / 2f
+                cubicTo(mx, p.y, mx, c.y, c.x, c.y)
+            }
+        }
+        val fillPath = androidx.compose.ui.graphics.Path().apply {
+            addPath(linePath)
+            lineTo(size.width, midY)
+            lineTo(0f, midY)
+            close()
+        }
+        drawPath(fillPath, color = accent.copy(alpha = if (enabled) 0.24f else 0.10f))
+        drawPath(
+            linePath,
+            color = accent.copy(alpha = if (enabled) 0.95f else 0.45f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.5f, cap = StrokeCap.Round)
         )
     }
 }

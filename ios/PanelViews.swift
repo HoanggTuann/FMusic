@@ -200,6 +200,10 @@ struct EQView: View {
                 }
             }
 
+            // Đồ thị đường cong EQ (Mornye-style EQ Curve)
+            EQCurveView(gains: vm.eqGains, accent: vm.accentColor, enabled: vm.eqEnabled)
+                .frame(height: 68)
+
             // 10 hoặc 20 thanh trượt
             if vm.eqBandCount <= 10 {
                 HStack(spacing: 0) {
@@ -309,6 +313,51 @@ struct ShareSheet: UIViewControllerRepresentable {
         UIActivityViewController(activityItems: items, applicationActivities: nil)
     }
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+
+struct EQCurveView: View {
+    let gains: [Float]
+    let accent: Color
+    let enabled: Bool
+
+    var body: some View {
+        Canvas { ctx, size in
+            let padX: CGFloat = 10, padY: CGFloat = 8
+            let w = max(1, size.width - padX * 2)
+            let h = max(1, size.height - padY * 2)
+            let midY = padY + h / 2
+
+            var zeroLine = Path()
+            zeroLine.move(to: CGPoint(x: padX, y: midY))
+            zeroLine.addLine(to: CGPoint(x: padX + w, y: midY))
+            ctx.stroke(zeroLine, with: .color(Color.primary.opacity(0.22)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+
+            let n = gains.count
+            guard n >= 2 else { return }
+            var pts: [CGPoint] = []
+            for i in 0..<n {
+                let x = padX + CGFloat(i) / CGFloat(n - 1) * w
+                let db = CGFloat(min(max(gains[i], -12), 12))
+                let y = padY + h * (1 - (db + 12) / 24)
+                pts.append(CGPoint(x: x, y: y))
+            }
+            var curve = Path()
+            curve.move(to: pts[0])
+            for i in 1..<pts.count {
+                let prev = pts[i - 1]
+                let cur = pts[i]
+                let mx = (prev.x + cur.x) / 2
+                curve.addCurve(to: cur, control1: CGPoint(x: mx, y: prev.y), control2: CGPoint(x: mx, y: cur.y))
+            }
+            var fill = curve
+            fill.addLine(to: CGPoint(x: padX + w, y: midY))
+            fill.addLine(to: CGPoint(x: padX, y: midY))
+            fill.closeSubpath()
+            ctx.fill(fill, with: .color(accent.opacity(enabled ? 0.24 : 0.10)))
+            ctx.stroke(curve, with: .color(accent.opacity(enabled ? 0.95 : 0.45)), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+        }
+        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
 }
 
 struct EQBandSlider: View {

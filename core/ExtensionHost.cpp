@@ -2272,6 +2272,56 @@ ExtDownloadResult ExtensionHost::resolveYouTubeMusicDirect(const std::string& vi
 })
 )JS";
 
+static std::string sha1Hex(const std::string& input) {
+    uint32_t h0 = 0x67452301, h1 = 0xEFCDAB89, h2 = 0x98BADCFE, h3 = 0x10325476, h4 = 0xC3D2E1F0;
+    std::vector<uint8_t> msg(input.begin(), input.end());
+    uint64_t bitLen = uint64_t(msg.size()) * 8ULL;
+    msg.push_back(0x80);
+    while ((msg.size() % 64) != 56) msg.push_back(0x00);
+    for (int i = 7; i >= 0; --i) msg.push_back(uint8_t((bitLen >> (i * 8)) & 0xFF));
+
+    auto rotl = [](uint32_t v, int n) { return (v << n) | (v >> (32 - n)); };
+    for (size_t off = 0; off < msg.size(); off += 64) {
+        uint32_t w[80]{};
+        for (int i = 0; i < 16; ++i) {
+            w[i] = (uint32_t(msg[off + i * 4]) << 24) | (uint32_t(msg[off + i * 4 + 1]) << 16) |
+                   (uint32_t(msg[off + i * 4 + 2]) << 8) | uint32_t(msg[off + i * 4 + 3]);
+        }
+        for (int i = 16; i < 80; ++i) w[i] = rotl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+        uint32_t a = h0, b = h1, c = h2, d = h3, e = h4;
+        for (int i = 0; i < 80; ++i) {
+            uint32_t f = 0, k = 0;
+            if (i < 20) { f = (b & c) | ((~b) & d); k = 0x5A827999; }
+            else if (i < 40) { f = b ^ c ^ d; k = 0x6ED9EBA1; }
+            else if (i < 60) { f = (b & c) | (b & d) | (c & d); k = 0x8F1BBCDC; }
+            else { f = b ^ c ^ d; k = 0xCA62C1D6; }
+            uint32_t temp = rotl(a, 5) + f + e + k + w[i];
+            e = d; d = c; c = rotl(b, 30); b = a; a = temp;
+        }
+        h0 += a; h1 += b; h2 += c; h3 += d; h4 += e;
+    }
+    char buf[41]{};
+    snprintf(buf, sizeof(buf), "%08x%08x%08x%08x%08x", h0, h1, h2, h3, h4);
+    return std::string(buf, 40);
+}
+
+static std::string makeSapisidHash(const std::string& cookie, const std::string& origin) {
+    auto extract = [&](const char* key) -> std::string {
+        std::string k = std::string(key) + "=";
+        size_t pos = cookie.find(k);
+        if (pos == std::string::npos) return {};
+        pos += k.size();
+        size_t end = cookie.find(';', pos);
+        return trimCookieStr(end == std::string::npos ? cookie.substr(pos) : cookie.substr(pos, end - pos));
+    };
+    std::string sapisid = extract("__Secure-3PAPISID");
+    if (sapisid.empty()) sapisid = extract("SAPISID");
+    if (sapisid.empty()) return {};
+    long long ts = static_cast<long long>(std::time(nullptr));
+    std::string raw = std::to_string(ts) + " " + sapisid + " " + origin;
+    return "SAPISIDHASH " + std::to_string(ts) + "_" + sha1Hex(raw);
+}
+
     for (const auto& c : kClients) {
         ExtHttpRequest req;
         req.method = "POST";
@@ -2279,10 +2329,19 @@ ExtDownloadResult ExtensionHost::resolveYouTubeMusicDirect(const std::string& vi
         req.timeoutMs = 20000;
         req.headers = {
             {"Content-Type", "application/json"},
-            {"User-Agent", c.ua}
+            {"User-Agent", c.ua},
+            {"Origin", "https://music.youtube.com"},
+            {"Referer", "https://music.youtube.com/"}
         };
         std::string ck = youtubeCookie();
-        if (!ck.empty()) req.headers.emplace_back("Cookie", ck);
+        if (!ck.empty()) {
+            req.headers.emplace_back("Cookie", ck);
+            std::string auth = makeSapisidHash(ck, "https://music.youtube.com");
+            if (!auth.empty()) {
+                req.headers.emplace_back("Authorization", auth);
+                req.headers.emplace_back("X-Goog-AuthUser", "0");
+            }
+        }
         req.body = std::string(c.bodyFmt) + videoId + "\",\"contentCheckOk\":true,\"racyCheckOk\":true}";
         ExtHttpResponse resp = performHttp(req);
         if (!resp.ok() || resp.body.empty()) {
